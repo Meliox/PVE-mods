@@ -1,0 +1,20 @@
+--- a/usr/share/perl5/PVE/API2/Nodes.pm
++++ b/usr/share/perl5/PVE/API2/Nodes.pm
+@@ -219,6 +219,9 @@
+ });
+ 
++require PVE::PVEMods::UPS::API;
++PVE::PVEMods::UPS::API::register(__PACKAGE__);
++
+ __PACKAGE__->register_method({
+     name => 'index',
+     path => '',
+     method => 'GET',
+@@ -283,6 +286,7 @@
+             { name => 'tasks' },
+             { name => 'termproxy' },
+             { name => 'time' },
++            PVE::PVEMods::UPS::API::index_entries(),
+             { name => 'version' },
+             { name => 'vncshell' },
+             { name => 'vzdump' },
