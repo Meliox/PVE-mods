@@ -6,15 +6,15 @@ Each mod's patches are tested daily against the latest Proxmox VE packages
 from the `pve-no-subscription` repository. "Packages" lists the exact
 versions of the packages the mod patches, as downloaded for that run.
 
-Last updated: 2026-11-29T06:30:13Z
+Last updated: 2026-11-30T06:42:25Z
 
 | Mod | Status | Last checked | Last passing | Failing since | Last failing |
 |-----|--------|--------------|--------------|---------------|--------------|
-| `guest_summary` | passing | [2026-11-29](https://github.com/Meliox/PVE-mods/actions/runs/46233645265) | [2026-11-29](https://github.com/Meliox/PVE-mods/actions/runs/46233645265)<br>`pve-manager 9.3.1` | – | – |
-| `nag_screen` | passing | [2026-11-29](https://github.com/Meliox/PVE-mods/actions/runs/46233645265) | [2026-11-29](https://github.com/Meliox/PVE-mods/actions/runs/46233645265)<br>`proxmox-widget-toolkit 5.2.23`<br>`pve-manager 9.3.1`<br>`pve-yew-mobile-gui 0.8.0` | – | – |
-| `node_info` | passing | [2026-11-29](https://github.com/Meliox/PVE-mods/actions/runs/46233645265) | [2026-11-29](https://github.com/Meliox/PVE-mods/actions/runs/46233645265)<br>`pve-manager 9.3.1` | – | – |
-| `node_search` | passing | [2026-11-29](https://github.com/Meliox/PVE-mods/actions/runs/46233645265) | [2026-11-29](https://github.com/Meliox/PVE-mods/actions/runs/46233645265)<br>`pve-manager 9.3.1` | – | – |
-| `oidc_console_access` | passing | [2026-11-29](https://github.com/Meliox/PVE-mods/actions/runs/46233645265) | [2026-11-29](https://github.com/Meliox/PVE-mods/actions/runs/46233645265)<br>`pve-manager 9.3.1` | – | – |
+| `guest_summary` | passing | [2026-11-30](https://github.com/Meliox/PVE-mods/actions/runs/46368072134) | [2026-11-30](https://github.com/Meliox/PVE-mods/actions/runs/46368072134)<br>`pve-manager 9.3.1` | – | – |
+| `nag_screen` | passing | [2026-11-30](https://github.com/Meliox/PVE-mods/actions/runs/46368072134) | [2026-11-30](https://github.com/Meliox/PVE-mods/actions/runs/46368072134)<br>`proxmox-widget-toolkit 5.2.23`<br>`pve-manager 9.3.1`<br>`pve-yew-mobile-gui 0.8.0` | – | – |
+| `node_info` | passing | [2026-11-30](https://github.com/Meliox/PVE-mods/actions/runs/46368072134) | [2026-11-30](https://github.com/Meliox/PVE-mods/actions/runs/46368072134)<br>`pve-manager 9.3.1` | – | – |
+| `node_search` | passing | [2026-11-30](https://github.com/Meliox/PVE-mods/actions/runs/46368072134) | [2026-11-30](https://github.com/Meliox/PVE-mods/actions/runs/46368072134)<br>`pve-manager 9.3.1` | – | – |
+| `oidc_console_access` | passing | [2026-11-30](https://github.com/Meliox/PVE-mods/actions/runs/46368072134) | [2026-11-30](https://github.com/Meliox/PVE-mods/actions/runs/46368072134)<br>`pve-manager 9.3.1` | – | – |
 
 A failing mod means its patches no longer apply cleanly to the newest
 Proxmox packages; a fix is tracked in an open
