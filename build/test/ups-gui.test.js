@@ -5,7 +5,7 @@ const test = require('node:test');
 
 const source = fs.readFileSync(`${__dirname}/../../src/modules/ups/files/PveMods_UPS.js`, 'utf8');
 
-function setup(confirmAnswer = 'yes') {
+function setup(confirmAnswer = 'yes', user = 'root@pam') {
     const definitions = {};
     const requests = [];
     const created = [];
@@ -23,7 +23,7 @@ function setup(confirmAnswer = 'yes') {
         clearInterval: id => timers.delete(id),
         setTimeout: (callback, delay) => { timeouts.set(++timerId, { callback, delay }); return timerId; },
         clearTimeout: id => timeouts.delete(id),
-        Proxmox: { UserName: 'root@pam', Utils: { API2Request: request => requests.push(request) } },
+        Proxmox: { UserName: user, Utils: { API2Request: request => requests.push(request) } },
         Ext: {
             ClassManager: { get: name => definitions[name] },
             define: (name, definition) => { definitions[name] = definition; },
@@ -195,6 +195,19 @@ test('UPS grid columns have usable minimum widths', () => {
     assert.ok(panel.columns.find(column => column.dataIndex === 'model').minWidth >= 160);
     assert.ok(panel.columns.find(column => column.dataIndex === 'status').minWidth >= 140);
     assert.ok(panel.columns.every(column => !column.width || column.width >= column.minWidth));
+});
+
+test('configuration stays visible but disabled for non-root users', () => {
+    const { panel, requests, timers } = setup('yes', 'admin@pve');
+    assert.notEqual(panel.tbar[0].hidden, true);
+    assert.equal(panel.tbar[0].disabled, true);
+    assert.equal(panel.columns.find(column => column.header === 'Overall status').hidden, true);
+    panel.listeners.afterrender();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url, '/nodes/node%201/pve-mods-ups');
+    assert.equal(timers.size, 1);
+    panel.listeners.destroy();
+    assert.equal(setup().panel.tbar[0].disabled, false);
 });
 
 test('basic configuration stages edits to existing settings and protects drafts', () => {

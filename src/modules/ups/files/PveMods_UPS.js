@@ -420,7 +420,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
                     {
                         text: gettext('Configuration'),
                         iconCls: 'fa fa-cog',
-                        hidden: Proxmox.UserName !== 'root@pam',
+                        disabled: Proxmox.UserName !== 'root@pam',
                         handler: function () {
                             Ext.create('PVE.node.PVEModsUPSBasic', { nodename: me.nodename }).show();
                         },
