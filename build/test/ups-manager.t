@@ -8,6 +8,9 @@ use Fcntl qw(:DEFAULT :flock);
 use POSIX ();
 use Symbol qw(gensym);
 use JSON::PP qw(encode_json);
+use Errno qw(EOPNOTSUPP);
+
+require 'syscall.ph';
 
 my $source = "$FindBin::Bin/../../src/modules/ups/files";
 require "$source/UpsEdit.pm";
@@ -222,10 +225,21 @@ like($monitors, qr/MONITOR remote\@other 1 other remote-secret secondary/, 'pres
     $manager->{services} = sub { };
 }
 
+my $read_xattr = sub {
+    my ($name) = @_;
+    my $value = "\0" x 4096;
+    my $length = syscall(&SYS_getxattr, $path, $name, $value, length($value));
+    die "Cannot read test attribute $name: $!\n" if $length < 0;
+    return substr($value, 0, $length);
+};
+
 SKIP: {
-    skip 'xattr test tools are not available', 2 unless -x '/usr/bin/setfattr' && -x '/usr/bin/getfattr';
+    my $name = 'user.pve_mods_test';
+    my $value = 'value';
+    my $result = syscall(&SYS_setxattr, $path, $name, $value, length($value), 0);
     skip 'test filesystem does not support user xattrs', 2
-        if system('/usr/bin/setfattr', '-n', 'user.pve_mods_test', '-v', 'value', $path) != 0;
+        if $result < 0 && $! == EOPNOTSUPP;
+    die "Cannot set test xattr: $!\n" if $result < 0;
     $view = $manager->read_config('ups.conf');
     $changed = $view->{text};
     $changed =~ s/port = auto/port = \/dev\/ttyS0/;
@@ -234,34 +248,30 @@ SKIP: {
     open my $in, '<', $path or die $!;
     like(do { local $/; <$in> }, qr/port = \/dev\/ttyS0/, 'applies configuration with extended attributes');
     close $in;
-    my $attribute = '';
-    PVE::Tools::run_command(
-        ['/usr/bin/getfattr', '--absolute-names', '--only-values', '-n', 'user.pve_mods_test', $path],
-        outfunc => sub { $attribute .= $_[0] },
-    );
-    is($attribute, 'value', 'atomic replacement preserves the extended attribute value');
-    system('/usr/bin/setfattr', '-x', 'user.pve_mods_test', $path) == 0 or die 'Cannot remove test xattr';
+    is($read_xattr->($name), $value, 'atomic replacement preserves the extended attribute value');
+    syscall(&SYS_removexattr, $path, $name) == 0 or die "Cannot remove test xattr: $!\n";
 }
 
 SKIP: {
-    skip 'ACL test tools are not available', 2 unless -x '/usr/bin/setfacl' && -x '/usr/bin/getfacl';
+    my $name = 'system.posix_acl_access';
+    # Linux POSIX ACL xattrs contain a version followed by little-endian tag/permissions/ID entries.
+    my $acl = pack('V', 2) . join('', map { pack('vvV', @$_) } (
+        [0x01, 6, 0xffffffff], # owner
+        [0x02, 4, 65534],      # named user
+        [0x04, 4, 0xffffffff], # group
+        [0x10, 4, 0xffffffff], # mask
+        [0x20, 0, 0xffffffff], # other
+    ));
+    my $result = syscall(&SYS_setxattr, $path, $name, $acl, length($acl), 0);
     skip 'test filesystem does not support ACLs', 2
-        if system('/usr/bin/setfacl', '-m', 'u:65534:r--', $path) != 0;
-    my $read_acl = sub {
-        my $acl = '';
-        PVE::Tools::run_command(
-            ['/usr/bin/getfacl', '--absolute-names', '--omit-header', '--numeric', $path],
-            outfunc => sub { $acl .= "$_[0]\n" },
-        );
-        return $acl;
-    };
-    my $acl = $read_acl->();
+        if $result < 0 && $! == EOPNOTSUPP;
+    die "Cannot set test ACL: $!\n" if $result < 0;
     $view = $manager->read_config('ups.conf', 1);
     $manager->stage_config('ups.conf', "$view->{text}\n# ACL edit\n", $view->{digest}, 0, 1);
     $manager->apply(1);
-    is($read_acl->(), $acl, 'atomic replacement preserves the complete access ACL');
+    is($read_xattr->($name), $acl, 'atomic replacement preserves the complete access ACL');
     ok(!$manager->read_config('ups.conf')->{staged}, 'configuration with an ACL applies successfully');
-    system('/usr/bin/setfacl', '-b', $path) == 0 or die 'Cannot remove test ACL';
+    syscall(&SYS_removexattr, $path, $name) == 0 or die "Cannot remove test ACL: $!\n";
 }
 
 $manager->discard();
