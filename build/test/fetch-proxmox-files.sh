@@ -19,6 +19,11 @@ echo "[fetch] Downloading pve-manager, proxmox-widget-toolkit, pve-yew-mobile-gu
 cd "$WORKDIR"
 apt-get download pve-manager proxmox-widget-toolkit pve-yew-mobile-gui libjson-perl libpve-common-perl libclone-perl liblinux-inotify2-perl libcommon-sense-perl libhttp-message-perl libstring-shellquote-perl libencode-locale-perl libdevel-cycle-perl liburi-perl libnet-ip-perl libtimedate-perl libfilesys-df-perl
 
+echo "[fetch] Downloading PVE::RPCEnvironment and its runtime dependencies..."
+# Resolve the full dependency chain, but do not install or start Proxmox services.
+sudo apt-get install --download-only --no-install-recommends -y \
+    -o Dir::Cache::archives="$WORKDIR" libpve-access-control
+
 echo "[fetch] Extracting to system paths..."
 for deb in *.deb; do
     echo "[fetch]  $deb"
