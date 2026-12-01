@@ -1,4 +1,4 @@
-# UPS configuration
+# UPS
 
 Adds a **UPS** item to the Proxmox VE node menu for monitoring and configuring
 Network UPS Tools (NUT). Supports one local UPS per node and multiple remote

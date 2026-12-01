@@ -67,6 +67,7 @@ _load_main_conf() {
             modules.oidc_console_access) MOD_OIDC_CONSOLE_ACCESS="$val" ;;
             modules.guest_summary) MOD_GUEST_SUMMARY="$val" ;;
             modules.node_search) MOD_NODE_SEARCH="$val" ;;
+            modules.ups)           MOD_UPS="$val" ;;
             pve_trigger.enabled)  PVE_TRIGGER_ENABLED="$val" ;;
         esac
     done < "$CONF_FILE"
@@ -89,6 +90,7 @@ nag_screen=${MOD_NAG_SCREEN}
 oidc_console_access=${MOD_OIDC_CONSOLE_ACCESS}
 guest_summary=${MOD_GUEST_SUMMARY}
 node_search=${MOD_NODE_SEARCH}
+ups=${MOD_UPS}
 
 [pve_trigger]
 enabled=${PVE_TRIGGER_ENABLED}
@@ -126,18 +128,20 @@ main() {
     fi
 
     # ── Initialize all config variables with safe defaults ────────────────────
-    MOD_NODE_INFO=0; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=0; MOD_GUEST_SUMMARY=0; MOD_NODE_SEARCH=0; PVE_TRIGGER_ENABLED=0
+    MOD_NODE_INFO=0; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=0; MOD_GUEST_SUMMARY=0; MOD_NODE_SEARCH=0; MOD_UPS=0; PVE_TRIGGER_ENABLED=0
     node_info_defaults
     nag_screen_defaults
     oidc_console_access_defaults
     guest_summary_defaults
     node_search_defaults
+    ups_defaults
     _load_main_conf
     node_info_load_conf
     nag_screen_load_conf
     oidc_console_access_load_conf
     guest_summary_load_conf
     node_search_load_conf
+    ups_load_conf
 
     # ── Module / feature selection ────────────────────────────────────────────
     # Existing settings are loaded above; the user picks ONE option to (re)configure
@@ -151,9 +155,10 @@ main() {
     echo    "                    pve-manager is upgraded"
     echo -e "  [5] Guest Summary $(mod_status "$MOD_GUEST_SUMMARY") — merge VM/LXC CPU and memory pressure graphs"
     echo -e "  [6] Node Search $(mod_status "$MOD_NODE_SEARCH") — guest IP/MAC, hostname and OS in resource lists and Search"
+    echo -e "  [7] UPS $(mod_status "$MOD_UPS") — monitor UPS devices and configure NUT services"
     echo    "  [n] None / cancel"
     local modChoice selected_mod="" patching_needed=0 refresh_patches=0
-    modChoice=$(ask "Select an option (1/2/3/4/5/6/n)")
+    modChoice=$(ask "Select an option (1/2/3/4/5/6/7/n)")
 
     # A module in state 2 (enabled but incompatible) is either retried now or
     # switched off. Setting it to 1 lets the toggles below disable it.
@@ -163,6 +168,7 @@ main() {
         2) _state_var=MOD_NAG_SCREEN ;;
         5) _state_var=MOD_GUEST_SUMMARY ;;
         6) _state_var=MOD_NODE_SEARCH ;;
+        7) _state_var=MOD_UPS ;;
     esac
     if [[ -n "$_state_var" && "${!_state_var}" == "2" ]]; then
         warn "This module is enabled but incompatible with this system right now."
@@ -241,6 +247,20 @@ main() {
                 info "Guest network information will be added to resource lists and Search."
             fi
             write_main_conf; node_search_write_conf
+            ;;
+        7)
+            selected_mod="ups"
+            if [[ "$MOD_UPS" == "1" ]]; then
+                MOD_UPS=0; info "UPS will be removed."
+            else
+                section "UPS Configuration"
+                if ! ups_configure; then
+                    err "UPS was not enabled."
+                fi
+                MOD_UPS=1; patching_needed=1
+                info "The UPS interface will be applied."
+            fi
+            write_main_conf; ups_write_conf
             ;;
         [nN]) info "No option selected. Exiting."; exit 0 ;;
         *)    warn "Invalid selection. Exiting."; exit 0 ;;
