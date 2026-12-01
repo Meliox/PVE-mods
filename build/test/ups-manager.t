@@ -16,6 +16,25 @@ require "$source/UpsConfig.pm";
 $INC{'PVE/PVEMods/UPS/Config.pm'} = "$source/UpsConfig.pm";
 require "$source/UpsManager.pm";
 
+my %version_output = (
+    '/usr/bin/upsc' => 'Network UPS Tools upsc 2.8.4 release',
+    '/usr/sbin/upsd' => 'Network UPS Tools upsd 2.8.4 release',
+);
+{
+    no warnings qw(redefine once);
+    my $run_command = \&PVE::Tools::run_command;
+    *PVE::Tools::run_command = sub {
+        my ($command, %opts) = @_;
+        if (@$command == 2 && $command->[1] eq '-V' && exists $version_output{$command->[0]}) {
+            my $output = $version_output{$command->[0]};
+            die "version command failed\n" unless defined $output;
+            $opts{outfunc}->($output);
+            return;
+        }
+        return $run_command->(@_);
+    };
+}
+
 my $tmp = tempdir(CLEANUP => 1);
 my $config = "$tmp/nut";
 my $state = "$tmp/state";
@@ -124,21 +143,26 @@ $manager->stage_config('ups.conf', $changed, $view->{digest}, 0);
 $calls = 0;
 $manager->{services} = sub { die "simulated service failure\n" if ++$calls == 1 };
 ok(!eval { $manager->apply(1); 1 }, 'service failure is reported');
-like($@, qr/previous configuration was restored/, 'reports successful rollback');
+like($@, qr/not rolled back.*simulated service failure/s, 'reports partial apply and the original service error');
 open $fh, '<', $path or die $!;
 $live = do { local $/; <$fh> };
 close $fh;
-like($live, qr/port = \/dev\/ttyS0/, 'service failure restores the original file');
-ok(-e "$state/pending.json" && !-e "$state/recovery.json", 'retains staged edits after rollback');
+like($live, qr/port = auto/, 'service failure does not roll back applied configuration');
+is($calls, 1, 'does not retry service changes as a rollback');
+ok(-e "$state/pending.json" && !-e "$state/recovery.json", 'retains staged edits without creating recovery data');
+ok($manager->read_config('ups.conf')->{conflict}, 'reports that the live file changed during the failed apply');
+$manager->discard();
 
-$manager->{services} = sub { die "simulated persistent service failure\n" };
-ok(!eval { $manager->apply(1); 1 }, 'persistent service failure is reported');
-ok(-e "$state/recovery.json", 'retains recovery data if recovery service action fails');
-ok(!eval { $manager->read_config('ups.conf'); 1 }, 'blocks edits while recovery is required');
+open $fh, '>', "$state/recovery.json" or die $!;
+print {$fh} "{}\n";
+close $fh;
+ok(!eval { $manager->read_config('ups.conf'); 1 }, 'blocks edits while legacy recovery data exists');
+like($@, qr/Legacy UPS recovery data.*manually/s, 'requests manual review of legacy recovery data');
+ok(!eval { $manager->discard(); 1 }, 'discard cannot remove legacy recovery data');
+ok(-e "$state/recovery.json", 'preserves legacy recovery data for manual review');
+unlink("$state/recovery.json") or die $!;
 $manager->{services} = sub { };
-$manager->recover();
-ok(!-e "$state/recovery.json", 'explicit recovery clears the recovery journal');
-ok($manager->read_config('ups.conf')->{staged}, 'retains staged edits after recovery');
+ok(!$manager->read_config('ups.conf')->{staged}, 'configuration is accessible after legacy recovery data is removed');
 
 for my $fixture (
     ['upsd.users', "[monitor]\npassword = old-secret\nupsmon secondary\ninstcmds = all\n"],
@@ -179,7 +203,7 @@ SKIP: {
         if system('/usr/bin/setfattr', '-n', 'user.pve_mods_test', '-v', 'value', $path) != 0;
     $view = $manager->read_config('ups.conf');
     $changed = $view->{text};
-    $changed =~ s/port = \/dev\/ttyS0/port = auto/;
+    $changed =~ s/port = auto/port = \/dev\/ttyS0/;
     $manager->stage_config('ups.conf', $changed, $view->{digest}, 0);
     ok(!eval { $manager->apply(1); 1 }, 'refuses to overwrite extended attributes or ACLs');
     like($@, qr/extended attributes or ACLs/, 'reports metadata preservation failure');
@@ -440,11 +464,28 @@ SKIP: {
         'refuses duplicate UPS names');
     ok(!eval { $mgr->stage_device('new', 'usbhid-ups', 'auto', $basic->{nut_digest}, $basic->{ups_digest}, "051d\nport = hacked"); 1 },
         'rejects injected identifier directives');
-    $mgr->stage_device('new', 'usbhid-ups', 'auto', $basic->{nut_digest}, $basic->{ups_digest},
+    ok(!eval {
+        $mgr->stage_device('new', 'usbhid-ups', 'auto', $basic->{nut_digest}, $basic->{ups_digest});
+        1;
+    }, 'refuses a second local UPS even with a different name');
+    like($@, qr/Only one local UPS is supported/, 'directs multiple-device configuration to the advanced editor');
+    ok(!-e "$tmp/device-state/pending.json", 'rejecting a second UPS leaves no staged edits');
+
+    my $create_dir = "$tmp/create-device";
+    mkdir $create_dir or die $!;
+    for my $fixture (['nut.conf', "MODE=standalone\n"], ['ups.conf', "# keep globals\n"]) {
+        open my $out, '>', "$create_dir/$fixture->[0]" or die $!;
+        print {$out} $fixture->[1];
+        close $out;
+    }
+    my $creator = PVE::PVEMods::UPS::Manager->new(config_dir => $create_dir, state_dir => "$tmp/create-state");
+    my $empty = $creator->basic_config();
+    $creator->stage_device('new', 'usbhid-ups', 'auto', $empty->{nut_digest}, $empty->{ups_digest},
         '051D', '0002', 'serial-1', 'APC "UPS"');
-    my $staged = $mgr->read_config('ups.conf', 1);
-    like($staged->{text}, qr/\Q$original\E\n\[new\]\n.*vendorid = "051D".*desc = "APC \\"UPS\\""/s,
-        'stages a new section and escapes values while preserving the original');
+    my $created = $creator->read_config('ups.conf', 1);
+    like($created->{text}, qr/# keep globals\n\n\[new\]\n.*vendorid = "051D".*desc = "APC \\"UPS\\""/s,
+        'stages the first local UPS and escapes values while preserving global settings');
+    $mgr->stage_config('ups.conf', "$original\n$created->{text}", $basic->{ups_digest}, 0, 1);
     ok(!eval { $mgr->stage_device('next', 'usbhid-ups', 'auto', $basic->{nut_digest}, $basic->{ups_digest}); 1 },
         'rejects stale snapshots');
     open my $in, '<', "$dir/ups.conf" or die $!;
@@ -849,6 +890,40 @@ SKIP: {
         encode_json({ MAXAGE => '15', MAXCONN => '10', LISTEN => '' }));
     is($opts->read_config('upsd.conf', 1)->{text}, "MAXAGE 15 # retain\nMAXCONN 10\n",
         'adding a directive preserves unrelated inline comments and final newline');
+}
+
+{
+    local $version_output{'/usr/sbin/upsd'} = 'Network UPS Tools upsd 2.8.3 release';
+    my $dir = "$tmp/versions";
+    mkdir $dir or die $!;
+    open my $out, '>', "$dir/ups.conf" or die $!;
+    print {$out} "[rack]\ndriver = usbhid-ups\nport = auto\n";
+    close $out;
+    my $service_calls = 0;
+    my $mgr = PVE::PVEMods::UPS::Manager->new(
+        config_dir => $dir, state_dir => "$tmp/version-state", services => sub { $service_calls++ },
+    );
+    my $config = $mgr->read_config('ups.conf');
+    $mgr->stage_config('ups.conf', "$config->{text}\n# staged\n", $config->{digest}, 0);
+    my $version = $mgr->version_check();
+    ok(!$version->{tested}, 'an untested server version requires a warning even with a tested client');
+    ok(!eval { $mgr->apply(1); 1 }, 'untested versions require separate confirmation');
+    like($@, qr/confirm the version warning/, 'explains the missing version confirmation');
+    ok(!eval { $mgr->apply(1, 1, 'stale'); 1 }, 'rejects a stale version acknowledgement');
+    is($service_calls, 0, 'version checks prevent service changes before acknowledgement');
+    ok($mgr->read_config('ups.conf')->{staged}, 'version rejection preserves staged changes');
+    $mgr->apply(1, 1, $version->{digest});
+    is($service_calls, 1, 'accepts acknowledgement of the current untested version');
+
+    local $version_output{'/usr/sbin/upsd'} = undef;
+    $config = $mgr->read_config('ups.conf');
+    $mgr->stage_config('ups.conf', "$config->{text}\n# next\n", $config->{digest}, 0);
+    my $unknown = $mgr->version_check();
+    ok(!$unknown->{tested} && @{$unknown->{errors}}, 'reports unavailable version information as untested');
+    ok(!eval { $mgr->apply(1, 1, $version->{digest}); 1 }, 'a previous version acknowledgement cannot cover a failed query');
+    ok(!eval { $mgr->apply(1, 0, undef, 1); 1 }, 'unknown-version acceptance still requires warning confirmation');
+    $mgr->apply(1, 1, undef, 1);
+    is($service_calls, 2, 'accepts explicit confirmation when version information is unavailable');
 }
 
 {
