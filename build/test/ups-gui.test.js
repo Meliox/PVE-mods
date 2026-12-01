@@ -5,7 +5,7 @@ const test = require('node:test');
 
 const source = fs.readFileSync(`${__dirname}/../../src/modules/ups/files/PveMods_UPS.js`, 'utf8');
 
-function setup(confirmAnswer = 'yes', user = 'root@pam') {
+function setup(confirmAnswer = 'yes') {
     const definitions = {};
     const requests = [];
     const created = [];
@@ -23,7 +23,7 @@ function setup(confirmAnswer = 'yes', user = 'root@pam') {
         clearInterval: id => timers.delete(id),
         setTimeout: (callback, delay) => { timeouts.set(++timerId, { callback, delay }); return timerId; },
         clearTimeout: id => timeouts.delete(id),
-        Proxmox: { UserName: user, Utils: { API2Request: request => requests.push(request) } },
+        Proxmox: { UserName: 'root@pam', Utils: { API2Request: request => requests.push(request) } },
         Ext: {
             ClassManager: { get: name => definitions[name] },
             define: (name, definition) => { definitions[name] = definition; },
@@ -31,7 +31,11 @@ function setup(confirmAnswer = 'yes', user = 'root@pam') {
             htmlEncode: encode,
             Msg: {
                 alert(title, text) { alerts.push({ title, text }); },
-                confirm(title, text, callback) { confirmations.push({ title, text }); callback(confirmAnswer); },
+                confirm(title, text, callback) {
+                    confirmations.push({ title, text });
+                    const answer = typeof confirmAnswer === 'function' ? confirmAnswer(title, callback) : confirmAnswer;
+                    if (answer !== undefined) { callback(answer); }
+                },
             },
             create: (type, options) => {
                 if (type === 'Ext.data.Store') {
@@ -111,13 +115,26 @@ function setup(confirmAnswer = 'yes', user = 'root@pam') {
                     created.push(window);
                     return window;
                 }
+                if (type === 'Proxmox.window.TaskViewer') {
+                    const status = { destroy() { this.destroyed = true; } };
+                    const items = [{ title: 'Output' }, status];
+                    items.getAt = index => items[index];
+                    const tabs = { items, remove(item, destroy) {
+                        assert.equal(destroy, false);
+                        items.splice(items.indexOf(item), 1);
+                    } };
+                    const task = { ...options, type, status, tabs,
+                        down: () => tabs, on(event, handler) { this[event] = handler; }, show() { this.shown = true; } };
+                    created.push(task);
+                    return task;
+                }
                 if (type === 'Proxmox.window.TaskProgress') {
-                    const task = { ...options, show() {} };
+                    const task = { ...options, type, show() {} };
                     created.push(task);
                     return task;
                 }
                 if (type === 'PVE.node.PVEModsUPSConfig') {
-                    const window = { ...options, show() {} };
+                    const window = { ...options, on(event, handler) { this[event] = handler; }, show() {} };
                     created.push(window);
                     return window;
                 }
@@ -172,6 +189,14 @@ test('polls the selected node and displays returned local devices', () => {
     assert.equal(timers.size, 0);
 });
 
+test('UPS grid columns have usable minimum widths', () => {
+    const { panel } = setup();
+    assert.ok(panel.columns.every(column => column.minWidth >= 100));
+    assert.ok(panel.columns.find(column => column.dataIndex === 'model').minWidth >= 160);
+    assert.ok(panel.columns.find(column => column.dataIndex === 'status').minWidth >= 140);
+    assert.ok(panel.columns.every(column => !column.width || column.width >= column.minWidth));
+});
+
 test('basic configuration stages edits to existing settings and protects drafts', () => {
     const { requests, definitions, runTimeouts } = setup();
     const dialog = { nodename: 'node 1', callParent() {}, setLoading() {}, close() { this.closed = true; } };
@@ -181,7 +206,7 @@ test('basic configuration stages edits to existing settings and protects drafts'
     assert.equal(requests[1].url, '/nodes/node%201/pve-mods-ups-services');
     assert.equal(requests[2].url, '/nodes/node%201/pve-mods-ups-version');
     requests[1].success({ result: { data: { units: [] } } });
-    requests[2].success({ result: { data: { client: 'upsc 2.8.4', server: 'upsd <test>' } } });
+    requests[2].success({ result: { data: { client: 'upsc 2.8.4', server: 'upsd <test>', tested: true, errors: [] } } });
     requests[0].success({ result: { data: {
         mode: 'netserver', devices: [{ name: 'ups', driver: 'usbhid-ups', port: 'auto' }],
         nut_digest: 'nut-hash', ups_digest: 'ups-hash', staged: true, conflict: false,
@@ -239,8 +264,72 @@ test('advanced opens from a clean configuration and protects unstaged drafts', (
     assert.equal(dialog.closed, undefined);
     mode.setValue('netserver');
     dialog.buttons.find(button => button.text === 'Advanced').handler();
-    assert.equal(dialog.closed, true);
-    assert.equal(created.at(-1).nodename, 'node 1');
+    assert.equal(dialog.closed, undefined, 'keeps the main configuration open');
+    const advanced = created.at(-1);
+    assert.equal(advanced.nodename, 'node 1');
+    advanced.destroy();
+    assert.equal(requests[6].url, '/nodes/node%201/pve-mods-ups-basic');
+    assert.equal(requests[7].url, '/nodes/node%201/pve-mods-ups-services');
+    requests[6].success({ result: { data: {
+        mode: 'standalone', devices: [], nut_digest: 'new-nut', ups_digest: 'new-ups', staged: false, conflict: false,
+    } } });
+    assert.equal(mode.getValue(), 'standalone', 'refreshes configuration after Advanced closes');
+});
+
+test('returning from Advanced refreshes the selected device tab', () => {
+    const { requests, definitions, created } = setup();
+    const dialog = { nodename: 'node 1', callParent() {}, setLoading() {} };
+    definitions['PVE.node.PVEModsUPSBasic'].initComponent.call(dialog);
+    dialog.listeners.afterrender();
+    requests[0].success({ result: { data: {
+        mode: 'netserver', devices: [{ name: 'staged-name' }], nut_digest: 'nut', ups_digest: 'ups',
+        staged: true, conflict: false,
+    } } });
+    requests[1].success({ result: { data: { units: [] } } });
+    const tabs = dialog.items[0];
+    tabs.activeTab = tabs.items[1];
+    tabs.activeTab.deviceName = 'staged-name';
+    dialog.buttons.find(button => button.text === 'Advanced').handler();
+    created.at(-1).destroy();
+    requests[6].success({ result: { data: {
+        mode: 'netserver', devices: [{ name: 'live-name' }], nut_digest: 'nut', ups_digest: 'ups',
+        staged: false, conflict: false,
+    } } });
+    assert.equal(tabs.activeTab.deviceName, 'live-name');
+    assert.equal(requests[8].params.name, 'live-name', 'loads the restored selected device');
+});
+
+test('closing an unstaged Advanced window returns to Configuration without a task', () => {
+    const { requests, definitions, created, confirmations } = setup();
+    const dialog = { nodename: 'node 1', callParent() {}, setLoading() {}, close() { this.closed = true; } };
+    definitions['PVE.node.PVEModsUPSBasic'].initComponent.call(dialog);
+    dialog.listeners.afterrender();
+    requests[0].success({ result: { data: {
+        mode: 'netserver', devices: [], nut_digest: 'nut', ups_digest: 'ups', staged: false, conflict: false,
+    } } });
+    requests[1].success({ result: { data: { units: [] } } });
+    dialog.buttons.find(button => button.text === 'Advanced').handler();
+    const advanced = created.at(-1);
+    advanced.callParent = () => {};
+    advanced.setLoading = () => {};
+    advanced.close = function () {
+        if (this.listeners.beforeclose() !== false) {
+            this.destroyed = true;
+            this.destroy();
+        }
+    };
+    definitions['PVE.node.PVEModsUPSConfig'].initComponent.call(advanced);
+    advanced.listeners.afterrender();
+    requests[6].success({ result: { data: { text: 'live text', digest: 'abc', staged: false, conflict: false } } });
+    advanced.buttons.find(button => button.text === 'Close').handler();
+    assert.equal(requests[7].url, '/nodes/node%201/pve-mods-ups-pending');
+    requests[7].success({ result: { data: { staged: 0 } } });
+    assert.equal(advanced.destroyed, true);
+    assert.equal(dialog.closed, undefined, 'the main window stays open');
+    assert.equal(confirmations.length, 0);
+    assert.equal(requests[8].url, '/nodes/node%201/pve-mods-ups-basic');
+    assert.equal(requests[9].url, '/nodes/node%201/pve-mods-ups-services');
+    assert.equal(created.some(item => item.upid), false, 'no task is opened');
 });
 
 test('NUT version failures are displayed without blocking common settings', () => {
@@ -281,6 +370,22 @@ test('overall status requires running services, a reachable UPS, and configured 
     }
     assert.match(status.getValue(), /not a guarantee/);
     assert.match(status.getValue(), /Monitor authentication and battery health are not checked/);
+    const previous = status.getValue();
+    dialog.items[0].items[0].items[1].loadSettings();
+    requests[6].success({ result: { data: { units: [
+        { unit: 'nut-monitor.service', active: 'active' },
+        { unit: 'nut-server.service', active: 'active' },
+        { unit: 'nut-driver.target', active: 'active' },
+    ] } } });
+    assert.equal(status.getValue(), previous, 'refresh does not clear a complete status');
+    requests[7].success({ result: { data: { text: 'MODE=netserver', staged: false } } });
+    requests[8].success({ result: { data: { staged: false, fields: [
+        { key: 'LOCAL_SHUTDOWN', value: '1' }, { key: 'SHUTDOWNCMD', value: '/sbin/shutdown' },
+    ] } } });
+    assert.equal(status.getValue(), previous, 'partial refresh results do not replace the complete status');
+    requests[9].failure({ message: 'status unavailable' });
+    assert.match(status.getValue(), /^Active: <i class="fa fa-exclamation-circle warning" aria-hidden="true"><\/i> Unknown/);
+    assert.match(status.getValue(), /status unavailable/, 'a completed failed refresh is still shown');
 });
 
 test('overall status does not treat staged or failed checks as live success', () => {
@@ -415,7 +520,7 @@ test('mode controls applicable tabs and stages client mode without a local UPS',
     assert.ok(tabs.slice(1).every(item => !item.disabled));
 });
 
-test('UPS selector on device tab protects drafts and loads the newly selected UPS', () => {
+test('multiple existing local UPS devices require advanced resolution', () => {
     const { requests, definitions, alerts } = setup();
     const dialog = { nodename: 'node 1', rendered: true, callParent() {}, setLoading() {} };
     definitions['PVE.node.PVEModsUPSBasic'].initComponent.call(dialog);
@@ -429,93 +534,13 @@ test('UPS selector on device tab protects drafts and loads the newly selected UP
     requests[1].success({ result: { data: { units: [] } } });
     const tabs = dialog.items[0];
     const device = tabs.items[1];
-    assert.notEqual(tabs.listeners.beforetabchange(tabs, device, tabs.items[0]), false);
-    tabs.activeTab = device;
-    tabs.listeners.tabchange(tabs, device);
-    const keys = ['new_name', 'driver', 'port', 'desc', 'vendorid', 'productid', 'serial', 'vendor', 'product', 'OTHER_OVERRIDES', 'pollonly',
-        'lbrb_log_delay_sec', 'lbrb_log_delay_without_calibrating', 'onlinedischarge_calibration', 'override.battery.mfr.date'];
-    requests[6].success({ result: { data: { digest: 'abc', conflict: false, staged: false,
-        fields: keys.map(key => ({ key, value: key === 'new_name' ? 'first' : key === 'driver' ? 'usbhid-ups' : key === 'port' ? 'auto'
-            : ['pollonly', 'lbrb_log_delay_without_calibrating', 'onlinedischarge_calibration'].includes(key) ? '0' : '' })),
-    } } });
-    const fields = device.items[0].items;
-    const selector = fields.find(field => field.fieldLabel === 'Select UPS');
-    assert.equal(selector.visible, true);
-    fields.find(field => field.name === 'driver').setValue('edited');
-    assert.equal(selector.listeners.beforeselect(), false);
-    assert.equal(alerts[0].title, 'Unsaved changes');
-    fields.find(field => field.name === 'driver').setValue('usbhid-ups');
-    selector.setValue('second');
-    selector.listeners.select(selector, { get: () => 'second' });
-    assert.equal(requests[7].params.name, 'second');
-    assert.equal(device.deviceName, 'second');
-});
-
-test('USB discovery automatically fills a single device without applying it', () => {
-    const { requests, definitions } = setup();
-    const staged = [];
-    const dialog = {
-        nodename: 'node 1', nutDigest: 'nut-hash', upsDigest: 'ups-hash',
-        callParent() {}, setLoading() {}, close() { this.closed = true; },
-        onStaged(name) { staged.push(name); },
-    };
-    definitions['PVE.node.PVEModsUPSDevice'].initComponent.call(dialog);
-    const form = dialog.items[0];
-    const selected = form.items.find(item => item.fieldLabel === 'Discovered USB UPS');
-    const name = form.items.find(item => item.name === 'name');
-    assert.equal(requests.length, 0, 'does not scan automatically');
-    dialog.buttons[0].handler();
-    assert.equal(requests[0].url, '/nodes/node%201/pve-mods-ups-scan');
-    requests[0].success({ result: { data: { devices: [{
-        name: 'nutdev-usb1', driver: 'usbhid-ups', port: 'auto', vendorid: '051D',
-        productid: '0002', serial: '12.34', product: 'Back-UPS (500)',
-    }], warnings: [
-        'Cannot load SNMP library (libnetsnmp.so.40.2.1) : file not found. SNMP search disabled.',
-        'USB warning: permission denied',
-    ] } } });
-    assert.equal(name.getValue(), 'nutdev-usb1');
-    assert.equal(selected.getValue(), 'nutdev-usb1');
-    assert.equal(form.items.find(item => item.name === 'vendorid').getValue(), '051D');
-    const status = form.items.find(item => item.getValue?.().includes?.('USB device discovered'));
-    assert.doesNotMatch(status.getValue(), /SNMP/);
-    assert.match(status.getValue(), /USB warning/);
-    name.setValue('ups');
-    dialog.buttons[2].handler();
-    assert.equal(requests[1].url, '/nodes/node%201/pve-mods-ups-devices');
-    assert.equal(requests[1].params.name, 'ups');
-    assert.equal(requests[1].params.vendorid, '051D');
-    assert.equal(requests[1].params.serial, '12\\.34');
-    assert.equal(requests[1].params.product, 'Back-UPS \\(500\\)');
-    assert.equal(requests[1].params.desc, 'Back-UPS (500)');
-    assert.equal(requests[1].params.ups_digest, 'ups-hash');
-    requests[1].success({ result: { data: null } });
-    assert.deepEqual(staged, ['ups']);
-    assert.equal(requests.length, 2, 'does not apply the staged device');
-});
-
-test('multiple USB results populate on selection without replacing a chosen name', () => {
-    const { requests, definitions } = setup();
-    const dialog = { nodename: 'node 1', callParent() {}, setLoading() {}, close() {} };
-    definitions['PVE.node.PVEModsUPSDevice'].initComponent.call(dialog);
-    dialog.buttons[0].handler();
-    requests[0].success({ result: { data: { devices: [
-        { name: 'first', driver: 'usbhid-ups', port: 'auto', product: 'First' },
-        { name: 'second', driver: 'usbhid-ups', port: 'auto', product: 'Second' },
-    ], warnings: [] } } });
-    const items = dialog.items[0].items;
-    const combo = items.find(item => item.fieldLabel === 'Discovered USB UPS');
-    const name = items.find(item => item.name === 'name');
-    assert.equal(name.getValue(), '', 'does not guess between multiple devices');
-    combo.listeners.select(combo, { get: () => 'first' });
-    assert.equal(name.getValue(), 'first');
-    name.setValue('my-ups');
-    combo.listeners.select(combo, { get: () => 'second' });
-    assert.equal(name.getValue(), 'my-ups');
-    assert.equal(items.find(item => item.name === 'desc').getValue(), 'Second');
+    assert.equal(tabs.listeners.beforetabchange(tabs, device, tabs.items[0]), false);
+    assert.match(alerts[0].text, /Only one local UPS/);
+    assert.equal(requests.length, 6, 'does not modify an existing multiple-device configuration');
 });
 
 test('a single scanned device stays visible until explicitly used', () => {
-    const { requests, definitions } = setup();
+    const { requests, definitions, confirmations } = setup();
     let result;
     const dialog = {
         nodename: 'node 1', autoScan: true, callParent() {}, setLoading() {},
@@ -531,6 +556,8 @@ test('a single scanned device stays visible until explicitly used', () => {
     assert.equal(dialog.closed, undefined);
     assert.equal(result, undefined);
     assert.ok(dialog.items[0].items.some(item => item.getValue?.().includes?.('USB vendor ID: 051D')));
+    assert.notEqual(dialog.listeners.beforeclose(), false, 'a scan selection is not an unsaved configuration');
+    assert.equal(confirmations.length, 1, 'closing the scan does not prompt about changes');
     dialog.buttons.find(button => button.text === 'Use selected device').handler();
     assert.equal(dialog.closed, true);
     assert.equal(result.device.vendorid, '051D');
@@ -559,8 +586,8 @@ test('multiple existing-device scan results wait for explicit confirmation', () 
     assert.equal(dialog.closed, true);
 });
 
-test('adding a UPS from the device tab protects existing device drafts', () => {
-    const { requests, definitions, alerts, created } = setup();
+test('existing UPS editing does not expose an add button', () => {
+    const { requests, definitions } = setup();
     const dialog = { nodename: 'node 1', rendered: true, callParent() {}, setLoading() {} };
     definitions['PVE.node.PVEModsUPSBasic'].initComponent.call(dialog);
     dialog.listeners.afterrender();
@@ -583,24 +610,11 @@ test('adding a UPS from the device tab protects existing device drafts', () => {
         fields: keys.map(key => ({ key, value: key === 'new_name' ? 'rack' : key === 'driver' ? 'usbhid-ups'
             : key === 'port' ? 'auto' : ['pollonly', 'lbrb_log_delay_without_calibrating', 'onlinedischarge_calibration'].includes(key) ? '0' : '' })),
     } } });
-    const driver = device.items[0].items.find(item => item.name === 'driver');
-    const add = device.buttons.find(button => button.text === 'Add UPS');
-    driver.setValue('changed');
-    add.handler();
-    assert.equal(alerts[0].title, 'Unsaved changes');
-    assert.equal(requests.length, 7);
-    driver.setValue('usbhid-ups');
-    add.handler();
-    assert.equal(requests[7].url, '/nodes/node%201/pve-mods-ups-basic');
-    requests[7].success({ result: { data: {
-        mode: 'standalone', devices: [{ name: 'rack' }], nut_digest: 'fresh-nut', ups_digest: 'fresh-ups', conflict: false,
-    } } });
-    assert.equal(created.at(-1).autoScan, false);
-    assert.equal(created.at(-1).upsDigest, 'fresh-ups');
+    assert.ok(!device.buttons.some(button => button.text === 'Add UPS'));
 });
 
-test('device tab scans without a configured UPS and refreshes the new selection', () => {
-    const { requests, definitions, created } = setup();
+test('device tab stages a new UPS inline and preserves edits through a reload failure', () => {
+    const { requests, definitions, runTimeouts } = setup();
     const dialog = { nodename: 'node 1', rendered: true, callParent() {}, setLoading() {} };
     definitions['PVE.node.PVEModsUPSBasic'].initComponent.call(dialog);
     dialog.listeners.afterrender();
@@ -615,28 +629,86 @@ test('device tab scans without a configured UPS and refreshes the new selection'
     tabs.activeTab = device;
     tabs.listeners.tabchange(tabs, device);
     assert.equal(requests.length, 6, 'does not query device options when no device exists');
-    assert.equal(device.items[0].items.find(item => item.name === 'desc').disabled, true);
-    device.buttons.find(button => button.text === 'Scan USB').handler();
+    const fields = device.items[0].items;
+    assert.equal(fields.find(item => item.name === 'desc').disabled, false);
+    fields.find(item => item.name === 'new_name').setValue('new-ups');
+    fields.find(item => item.name === 'driver').setValue('usbhid-ups');
+    fields.find(item => item.name === 'port').setValue('auto');
+    fields.find(item => item.name === 'desc').setValue('Example UPS');
+    runTimeouts();
     assert.equal(requests[6].url, '/nodes/node%201/pve-mods-ups-basic');
     requests[6].success({ result: { data: {
         mode: 'standalone', devices: [], nut_digest: 'nut-fresh', ups_digest: 'ups-fresh', staged: false, conflict: false,
     } } });
-    const add = created.at(-1);
-    assert.equal(add.autoScan, true);
-    assert.equal(add.upsDigest, 'ups-fresh', 'uses a fresh digest after other staged edits');
-    Object.assign(add, { callParent() {}, setLoading() {}, close() {} });
-    definitions['PVE.node.PVEModsUPSDevice'].initComponent.call(add);
-    assert.equal(requests.length, 7);
-    add.listeners.afterrender();
-    assert.equal(requests[7].url, '/nodes/node%201/pve-mods-ups-scan');
-    requests[7].success({ result: { data: { devices: [], warnings: [] } } });
-    add.onStaged('new-ups');
-    requests[8].success({ result: { data: {
-        mode: 'standalone', devices: [{ name: 'new-ups', driver: 'usbhid-ups', port: 'auto' }],
-        nut_digest: 'nut-fresh', ups_digest: 'ups-new', staged: true, conflict: false,
+    assert.equal(requests[7].url, '/nodes/node%201/pve-mods-ups-options');
+    assert.equal(requests[7].method, 'PUT');
+    assert.equal(requests[7].params.create, 1);
+    assert.equal(requests[7].params.digest, 'ups-fresh');
+    assert.equal(JSON.parse(requests[7].params.values).desc, 'Example UPS');
+    fields.find(item => item.name === 'desc').setValue('Edited while staging');
+    requests[7].success({ result: { data: null } });
+    const keys = ['new_name', 'driver', 'port', 'desc', 'vendorid', 'productid', 'serial', 'vendor', 'product',
+        'OTHER_OVERRIDES', 'pollonly', 'lbrb_log_delay_sec', 'lbrb_log_delay_without_calibrating',
+        'onlinedischarge_calibration', 'override.battery.mfr.date'];
+    const options = { digest: 'options', monitor_digest: 'monitor', conflict: false, fields: keys.map(key => ({
+        key, value: key === 'new_name' ? 'new-ups' : key === 'driver' ? 'usbhid-ups' : key === 'port' ? 'auto'
+            : ['pollonly', 'lbrb_log_delay_without_calibrating', 'onlinedischarge_calibration'].includes(key) ? '0' : '',
+    })) };
+    options.fields.find(item => item.key === 'desc').value = 'Example UPS';
+    requests[8].failure({ message: 'reload failed' });
+    for (const key of ['new_name', 'driver', 'port', 'desc']) {
+        fields.find(item => item.name === key).setValue('');
+    }
+    assert.equal(device.hasDraft(), true, 'a failed reload remains protected even if fields match their old values');
+    fields.find(item => item.name === 'new_name').setValue('new-ups');
+    fields.find(item => item.name === 'driver').setValue('usbhid-ups');
+    fields.find(item => item.name === 'port').setValue('auto');
+    fields.find(item => item.name === 'desc').setValue('Edited while staging');
+    let flushed = false;
+    device.flush(() => { flushed = true; });
+    assert.equal(requests[9].method, 'GET', 'retry reloads the already-created device instead of creating it again');
+    requests[9].success({ result: { data: options } });
+    assert.equal(device.hasDraft(), true, 'preserves changes made while creation was in flight');
+    assert.equal(requests[10].method, 'PUT');
+    assert.equal(requests[10].params.name, 'new-ups');
+    assert.equal(JSON.parse(requests[10].params.values).desc, 'Edited while staging');
+    requests[10].success({ result: { data: null } });
+    options.fields.find(item => item.key === 'desc').value = 'Edited while staging';
+    requests[11].success({ result: { data: options } });
+    assert.equal(device.hasDraft(), false);
+    assert.equal(flushed, true);
+    assert.equal(requests.filter(request => request.method === 'POST' && request.params.action === 'apply').length, 0,
+        'creation is staged and never applied automatically');
+});
+
+test('failed inline UPS creation retains the draft and prevents apply', () => {
+    const { requests, definitions, runTimeouts, alerts } = setup();
+    const dialog = { nodename: 'node 1', rendered: true, callParent() {}, setLoading() {} };
+    definitions['PVE.node.PVEModsUPSBasic'].initComponent.call(dialog);
+    dialog.listeners.afterrender();
+    requests[0].success({ result: { data: {
+        mode: 'standalone', devices: [], nut_digest: 'nut', ups_digest: 'ups', staged: false, conflict: false,
     } } });
-    assert.equal(requests[9].params.name, 'new-ups');
-    assert.equal(requests[9].params.group, 'device_setup');
+    requests[1].success({ result: { data: { units: [] } } });
+    const tabs = dialog.items[0];
+    const device = tabs.items[1];
+    tabs.listeners.beforetabchange(tabs, device, tabs.items[0]);
+    tabs.activeTab = device;
+    tabs.listeners.tabchange(tabs, device);
+    const fields = device.items[0].items;
+    fields.find(item => item.name === 'new_name').setValue('ups');
+    fields.find(item => item.name === 'driver').setValue('usbhid-ups');
+    fields.find(item => item.name === 'port').setValue('auto');
+    runTimeouts();
+    requests[6].success({ result: { data: {
+        mode: 'standalone', devices: [], nut_digest: 'nut', ups_digest: 'ups', staged: false, conflict: false,
+    } } });
+    dialog.buttons.find(button => button.text === 'Apply staged changes').handler();
+    requests[7].failure({ message: 'creation failed' });
+    assert.equal(device.hasDraft(), true);
+    assert.match(alerts.at(-1).text, /creation failed/);
+    assert.equal(requests.filter(request => request.params?.action === 'apply').length, 0);
+    assert.equal(requests.filter(request => request.method === 'POST' && request.url.endsWith('pve-mods-ups-devices')).length, 0);
 });
 
 test('UPS device settings expose flags and stage them without changing thresholds', () => {
@@ -912,8 +984,8 @@ test('UPS name edits stage a rename and continue using the new name', () => {
     assert.equal(dialog.hasDraft(), false);
 });
 
-test('apply waits for the latest staged edit and never applies on staging failure', () => {
-    const { requests, definitions, confirmations } = setup();
+test('apply waits for staged edits and opens a persistent task viewer', () => {
+    const { requests, definitions, confirmations, created } = setup();
     const dialog = { nodename: 'node 1', callParent() {}, setLoading() {} };
     definitions['PVE.node.PVEModsUPSBasic'].initComponent.call(dialog);
     dialog.listeners.afterrender();
@@ -942,8 +1014,93 @@ test('apply waits for the latest staged edit and never applies on staging failur
     requests[10].success({ result: { data: {
         mode: 'netclient', devices: [], nut_digest: 'last-nut', ups_digest: 'ups', staged: true, conflict: false,
     } } });
+    assert.equal(requests[11].url, '/nodes/node%201/pve-mods-ups-version');
+    assert.equal(confirmations.length, 0);
+    requests[11].success({ result: { data: { client: 'upsc 2.8.4', server: 'upsd 2.8.4',
+        tested: true, digest: 'a'.repeat(64), errors: [] } } });
     assert.equal(confirmations.length, 1);
-    assert.equal(requests[11].params.action, 'apply');
+    assert.match(confirmations[0].text, /not rolled back if Apply fails/);
+    assert.equal(requests[12].params.action, 'apply');
+    assert.equal(requests[12].params.version_ack, undefined, 'tested versions need no version acknowledgment');
+    requests[12].success({ result: { data: 'UPID:apply' } });
+    const task = created.find(item => item.upid === 'UPID:apply');
+    assert.equal(task.type, 'Proxmox.window.TaskViewer');
+    assert.equal(task.shown, true);
+    assert.equal(task.tabs.items.length, 1, 'only the output tab remains visible');
+    assert.equal(task.tabs.items[0].title, 'Output');
+    assert.equal(task.status.destroyed, undefined, 'task tracking remains alive until the viewer closes');
+    task.taskDone(true);
+    assert.equal(requests[13].url, '/nodes/node%201/pve-mods-ups-basic');
+    task.destroy();
+    assert.equal(task.status.destroyed, true);
+});
+
+test('untested NUT versions require confirmation of the displayed snapshot', () => {
+    let answer = 'no';
+    const { requests, definitions, confirmations } = setup(() => answer);
+    const dialog = { nodename: 'node 1', callParent() {}, setLoading() {} };
+    definitions['PVE.node.PVEModsUPSConfig'].initComponent.call(dialog);
+    dialog.listeners.afterrender();
+    requests[0].success({ result: { data: { text: 'port = auto', digest: 'abc', staged: true, conflict: false } } });
+    const versions = { client: 'upsc 2.8.4', server: 'upsd 2.8.5', tested: false, digest: 'b'.repeat(64), errors: [] };
+    dialog.buttons[0].handler();
+    requests[1].success({ result: { data: versions } });
+    assert.match(confirmations[0].text, /not rolled back if Apply fails/);
+    assert.match(confirmations[0].text, /current NUT versions are not in the list of tested versions/);
+    assert.match(confirmations[0].text, /Current client version: upsc 2\.8\.4/);
+    assert.match(confirmations[0].text, /Current server version: upsd 2\.8\.5/);
+    assert.match(confirmations[0].text, /Tested NUT version: 2\.8\.4/);
+    assert.equal(requests.length, 2, 'declining leaves changes staged');
+    answer = 'yes';
+    dialog.buttons[0].handler();
+    requests[2].success({ result: { data: versions } });
+    assert.equal(requests[3].params.action, 'apply');
+    assert.equal(requests[3].params.version_ack, 1);
+    assert.equal(requests[3].params.version_digest, 'b'.repeat(64));
+});
+
+test('basic apply warns for an unreadable tool and protects edits during the check', () => {
+    const { requests, definitions, confirmations } = setup();
+    const dialog = { nodename: 'node 1', callParent() {}, setLoading() {} };
+    definitions['PVE.node.PVEModsUPSBasic'].initComponent.call(dialog);
+    dialog.listeners.afterrender();
+    requests[0].success({ result: { data: {
+        mode: 'standalone', devices: [], nut_digest: 'nut', ups_digest: 'ups', staged: true, conflict: false,
+    } } });
+    requests[1].success({ result: { data: { units: [] } } });
+    const mode = dialog.items[0].items[0].items[0].items.find(item => item.name === 'mode');
+    const versions = { client: 'upsc 2.8.4', server: '', tested: 0,
+        digest: 'c'.repeat(64), errors: ['server: command failed'] };
+    dialog.buttons[0].handler();
+    mode.setValue('netserver');
+    requests[6].success({ result: { data: versions } });
+    assert.equal(confirmations.length, 0, 'does not apply if edits appeared during the version check');
+    mode.setValue('standalone');
+    dialog.buttons[0].handler();
+    requests[7].success({ result: { data: versions } });
+    assert.match(confirmations[0].text, /current NUT versions could not be verified/);
+    assert.match(confirmations[0].text, /Current server version: Unavailable/);
+    assert.match(confirmations[0].text, /Tested NUT version: 2\.8\.4/);
+    assert.match(confirmations[0].text, /server: command failed/);
+    assert.equal(requests[8].params.version_ack, 1);
+    assert.equal(requests[8].params.version_digest, 'c'.repeat(64));
+});
+
+test('an unavailable version check requires explicit acknowledgment before apply', () => {
+    const { requests, definitions, confirmations } = setup();
+    const dialog = { nodename: 'node 1', callParent() {}, setLoading() {} };
+    definitions['PVE.node.PVEModsUPSConfig'].initComponent.call(dialog);
+    dialog.listeners.afterrender();
+    requests[0].success({ result: { data: { text: 'port = auto', digest: 'abc', staged: true, conflict: false } } });
+    dialog.buttons[0].handler();
+    requests[1].failure({ message: 'version service <unavailable>' });
+    assert.match(confirmations[0].text, /current NUT versions could not be verified/);
+    assert.match(confirmations[0].text, /Current NUT versions: Unavailable/);
+    assert.match(confirmations[0].text, /Tested NUT version: 2\.8\.4/);
+    assert.match(confirmations[0].text, /version service &lt;unavailable&gt;/);
+    assert.equal(requests[2].params.action, 'apply');
+    assert.equal(requests[2].params.version_ack, 1);
+    assert.equal(requests[2].params.version_unknown, 1);
 });
 
 test('existing account passwords stage on blur and new connections require an explicit add', () => {
@@ -1046,7 +1203,6 @@ test('advanced editor immediately shows and stages complete content', () => {
     requests[0].success({ result: { data: { text: content, digest: 'abc', staged: true, conflict: false } } });
     assert.equal(dialog.items[0].items[2].getValue(), content);
     assert.equal(dialog.items[0].items[2].isDirty(), false);
-    assert.notEqual(dialog.listeners.beforeclose(), false);
     assert.notEqual(dialog.items[0].items[0].listeners.beforeselect(), false);
     assert.equal(dialog.items[0].items[3].getValue(), '');
     dialog.items[0].items[2].setValue(content.replace('secret', 'changed'));
@@ -1066,7 +1222,7 @@ test('advanced configuration stages edits without a credentials button', () => {
     requests[0].success({ result: { data: { text: 'port = auto', digest: 'abc', staged: false, conflict: false } } });
     const fields = dialog.items[0].items;
     fields[2].setValue('port = /dev/ttyS0');
-    assert.deepEqual(Array.from(dialog.buttons, button => button.text), ['Apply staged changes', 'Discard', 'Close']);
+    assert.deepEqual(Array.from(dialog.buttons, button => button.text), ['Apply staged changes', 'Close']);
     fields[2].fire('blur');
     runTimeouts();
     assert.equal(requests[1].method, 'PUT');
@@ -1088,22 +1244,149 @@ test('protects unstaged edits during actions, close and task completion', () => 
     const editor = dialog.items[0].items[2];
     editor.setValue('port = /dev/ttyS0');
     dialog.buttons[0].handler();
-    dialog.buttons[1].handler();
     assert.equal(requests.length, 1);
-    assert.equal(alerts.length, 2);
-    assert.equal(dialog.listeners.beforeclose(), false);
-    assert.equal(dialog.closed, true);
-
+    assert.equal(alerts.length, 1);
     editor.resetOriginalValue();
     dialog.buttons[0].handler();
-    assert.equal(requests[1].params.action, 'apply');
-    requests[1].success({ result: { data: 'UPID:test' } });
+    assert.equal(requests[1].url, '/nodes/node%201/pve-mods-ups-version');
+    requests[1].success({ result: { data: { client: 'upsc 2.8.4', server: 'upsd 2.8.4',
+        tested: true, digest: 'a'.repeat(64), errors: [] } } });
+    assert.equal(requests[2].params.action, 'apply');
+    requests[2].success({ result: { data: 'UPID:test' } });
     const task = created.find(item => item.upid === 'UPID:test');
+    assert.equal(task.type, 'Proxmox.window.TaskViewer');
+    assert.equal(task.tabs.items.length, 1, 'advanced apply also hides the status tab');
     editor.setValue('new draft while task runs');
     task.taskDone();
-    assert.equal(requests.length, 2);
+    assert.equal(requests.length, 3);
     assert.equal(editor.getValue(), 'new draft while task runs');
-    assert.equal(alerts.length, 3);
+    assert.equal(alerts.length, 2);
+});
+
+test('closing advanced discards the draft and all staged changes', () => {
+    const { requests, definitions, created, confirmations, runTimeouts } = setup();
+    const dialog = { nodename: 'node 1', callParent() {}, setLoading() {}, close() { this.closed = true; } };
+    definitions['PVE.node.PVEModsUPSConfig'].initComponent.call(dialog);
+    dialog.listeners.afterrender();
+    requests[0].success({ result: { data: { text: 'staged text', digest: 'abc', staged: true, conflict: false } } });
+    const editor = dialog.items[0].items[2];
+    editor.setValue('unstaged draft');
+    editor.fire('blur');
+    assert.equal(dialog.listeners.beforeclose(), false);
+    assert.equal(requests[1].url, '/nodes/node%201/pve-mods-ups-pending');
+    requests[1].success({ result: { data: { staged: 1 } } });
+    assert.match(confirmations[0].text, /current text draft and all staged NUT changes/);
+    assert.equal(requests[2].params.action, 'discard');
+    runTimeouts();
+    assert.equal(requests.length, 3, 'does not stage the draft while discarding');
+    requests[2].success({ result: { data: 'UPID:discard' } });
+    runTimeouts();
+    assert.equal(requests.length, 3, 'does not stage while the task is running');
+    assert.equal(dialog.closed, undefined, 'waits for discard to complete');
+    created.find(item => item.upid === 'UPID:discard').taskDone(true);
+    assert.equal(dialog.closed, true);
+    runTimeouts();
+    assert.equal(requests.length, 3);
+});
+
+test('declining or failing close preserves the draft', () => {
+    for (const outcome of ['declined', 'status failed', 'invalid status', 'request failed', 'task failed']) {
+        const { requests, definitions, created, runTimeouts } = setup(outcome === 'declined' ? 'no' : 'yes');
+        const dialog = { nodename: 'node 1', callParent() {}, setLoading() {}, close() { this.closed = true; } };
+        definitions['PVE.node.PVEModsUPSConfig'].initComponent.call(dialog);
+        dialog.listeners.afterrender();
+        requests[0].success({ result: { data: { text: 'live text', digest: 'abc', staged: false, conflict: false } } });
+        const editor = dialog.items[0].items[2];
+        editor.setValue('draft text');
+        editor.fire('blur');
+        assert.equal(dialog.listeners.beforeclose(), false);
+        if (outcome === 'status failed') {
+            requests[1].failure({ message: 'status failed' });
+        } else {
+            requests[1].success({ result: { data: outcome === 'invalid status' ? {} : { staged: true } } });
+        }
+        if (outcome === 'request failed') {
+            requests[2].failure({ message: 'discard failed' });
+        } else if (outcome === 'task failed') {
+            requests[2].success({ result: { data: 'UPID:discard' } });
+            created.find(item => item.upid === 'UPID:discard').taskDone(false);
+        }
+        assert.equal(editor.getValue(), 'draft text', `${outcome} retains the draft`);
+        assert.equal(editor.isDirty(), true);
+        assert.equal(dialog.closed, undefined);
+        runTimeouts();
+        assert.equal(requests.at(-1).method, 'PUT', `${outcome} resumes normal staging`);
+    }
+});
+
+test('close confirmation pauses staging until answered', () => {
+    let respond;
+    const { requests, definitions, runTimeouts } = setup((title, callback) => { respond = callback; });
+    const dialog = { nodename: 'node 1', callParent() {}, setLoading() {} };
+    definitions['PVE.node.PVEModsUPSConfig'].initComponent.call(dialog);
+    dialog.listeners.afterrender();
+    requests[0].success({ result: { data: { text: 'live text', digest: 'abc', staged: false, conflict: false } } });
+    const editor = dialog.items[0].items[2];
+    editor.setValue('draft text');
+    editor.fire('blur');
+    dialog.listeners.beforeclose();
+    runTimeouts();
+    assert.equal(requests.length, 2, 'does not stage while checking');
+    requests[1].success({ result: { data: { staged: 1 } } });
+    runTimeouts();
+    assert.equal(requests.length, 2, 'does not stage while confirmation is open');
+    respond('no');
+    runTimeouts();
+    assert.equal(requests[2].method, 'PUT', 'resumes staging after declining');
+});
+
+test('close does not discard text edited while its task runs', () => {
+    const { requests, definitions, created, alerts } = setup();
+    const dialog = { nodename: 'node 1', callParent() {}, setLoading() {}, close() { this.closed = true; } };
+    definitions['PVE.node.PVEModsUPSConfig'].initComponent.call(dialog);
+    dialog.listeners.afterrender();
+    requests[0].success({ result: { data: { text: 'live text', digest: 'abc', staged: false, conflict: false } } });
+    const editor = dialog.items[0].items[2];
+    editor.setValue('draft to discard');
+    dialog.listeners.beforeclose();
+    requests[1].success({ result: { data: { staged: true } } });
+    requests[2].success({ result: { data: 'UPID:discard' } });
+    editor.setValue('new draft');
+    created.find(item => item.upid === 'UPID:discard').taskDone(true);
+    assert.equal(editor.getValue(), 'new draft');
+    assert.equal(dialog.closed, undefined);
+    assert.equal(alerts[0].title, 'Unsaved changes');
+});
+
+test('closing advanced discards staged changes even without a text draft', () => {
+    const { requests, definitions, created } = setup();
+    const dialog = { nodename: 'node 1', callParent() {}, setLoading() {}, close() { this.closed = true; } };
+    definitions['PVE.node.PVEModsUPSConfig'].initComponent.call(dialog);
+    dialog.listeners.afterrender();
+    requests[0].success({ result: { data: { text: 'live text', digest: 'abc', staged: false, conflict: false } } });
+    assert.equal(dialog.listeners.beforeclose(), false);
+    requests[1].success({ result: { data: { staged: 1 } } });
+    assert.equal(requests[2].params.action, 'discard', 'clears staged changes from other files too');
+    requests[2].success({ result: { data: 'UPID:discard' } });
+    assert.equal(dialog.closed, undefined);
+    created.find(item => item.upid === 'UPID:discard').taskDone(true);
+    assert.equal(dialog.closed, true);
+});
+
+test('closing without staged changes never starts a discard task', () => {
+    for (const draft of [false, true]) {
+        const { requests, definitions, confirmations } = setup();
+        const dialog = { nodename: 'node 1', callParent() {}, setLoading() {}, close() { this.closed = true; } };
+        definitions['PVE.node.PVEModsUPSConfig'].initComponent.call(dialog);
+        dialog.listeners.afterrender();
+        requests[0].success({ result: { data: { text: 'live text', digest: 'abc', staged: false, conflict: false } } });
+        if (draft) { dialog.items[0].items[2].setValue('draft text'); }
+        assert.equal(dialog.listeners.beforeclose(), false);
+        requests[1].success({ result: { data: { staged: 0 } } });
+        assert.equal(dialog.closed, true);
+        assert.equal(requests.length, 2, 'no discard task is requested');
+        assert.equal(confirmations.length, draft ? 1 : 0);
+    }
 });
 
 test('retains unavailable devices without stale readings when status requests fail', () => {
@@ -1151,31 +1434,33 @@ test('node view shows and refreshes the summarized overall status column', () =>
     assert.match(render().tooltip, /Active: Yes/);
     assert.match(render().tooltip, /not a guarantee of shutdown/);
     assert.match(render().tooltip, /Monitor authentication and battery health are not checked/);
+    overallTimer.callback();
+    assert.match(render().html, /fa-check-circle good/, 'keeps the previous complete result during refresh');
+    requests[5].success({ result: { data: { units: [{ unit: 'nut-monitor.service', active: 'active' }] } } });
+    requests[6].success({ result: { data: { text: 'MODE=netclient', staged: false } } });
+    assert.match(render().html, /fa-check-circle good/, 'does not show partial results');
+    requests[7].success({ result: { data: { staged: false, fields: [
+        { key: 'LOCAL_SHUTDOWN', value: '1' }, { key: 'SHUTDOWNCMD', value: '/sbin/shutdown' },
+    ] } } });
+    requests[8].success({ result: { data: { devices: [{ values: { 'ups.status': 'OL' } }], errors: [] } } });
     requests[0].success({ result: { data: {
         devices: [{ name: 'rack', driver: '', values: {}, available: 0 }], errors: ['UPS offline'],
     } } });
     assert.match(render().html, /fa-exclamation-circle warning/, 'a later failed list overrides a stale green check');
     assert.match(render().tooltip, /UPS offline/);
     overallTimer.callback();
-    requests[5].failure({ message: '<service error>' });
-    requests[6].success({ result: { data: { text: 'MODE=netclient', staged: false } } });
-    requests[7].success({ result: { data: { staged: true, fields: [] } } });
-    requests[8].success({ result: { data: { devices: [], errors: [] } } });
+    requests[9].failure({ message: '<service error>' });
+    requests[10].success({ result: { data: { text: 'MODE=netclient', staged: false } } });
+    requests[11].success({ result: { data: { staged: true, fields: [] } } });
+    requests[12].success({ result: { data: { devices: [], errors: [] } } });
     assert.match(render().html, /fa-times-circle critical/);
     assert.match(render().tooltip, /Active: No/);
     assert.match(render().tooltip, /Services: &lt;service error&gt;/);
     assert.match(render().tooltip, /staged changes/);
     overallTimer.callback();
     panel.listeners.hide();
-    requests[9].success({ result: { data: { units: [] } } });
-    assert.equal(requests.length, 10, 'ignores service results after hiding');
+    requests[13].success({ result: { data: { units: [] } } });
+    assert.equal(requests.length, 14, 'ignores service results after hiding');
     assert.equal(timers.size, 0);
 });
 
-test('node view does not request protected overall checks for non-root users', () => {
-    const { panel, requests, timers } = setup('yes', 'viewer@pve');
-    panel.listeners.afterrender();
-    assert.equal(panel.columns.find(column => column.header === 'Overall status').hidden, true);
-    assert.equal(requests.length, 1);
-    assert.equal(timers.size, 1);
-});
