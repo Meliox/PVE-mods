@@ -41,14 +41,38 @@ symlink($apu, "$dir/drm/card11/device") or die $!;
 write_file("$discrete/product_name", 'Radeon Test GPU');
 
 local $config{debug}{amd_mode} = 0;
-my @devices = get_amd_gpu_devices("$dir/drm");
+my @devices;
+{
+    no warnings 'redefine';
+    local *PVE::SysFSTools::lspci = sub {
+        return [
+            { id => '0001:c6:00.0', device_name => 'Different PCI domain' },
+            { id => '0000:c6:00.0', device_name => 'HawkPoint1 [Radeon 760M / 780M Graphics]' },
+            { id => '0000:08:00.0', device_name => 'PCI database discrete GPU' },
+        ];
+    };
+    @devices = get_amd_gpu_devices("$dir/drm");
+}
 is(scalar @devices, 2, 'AMD discovery excludes Intel, passthrough and duplicate PCI devices');
 my ($a) = grep { $_->{pci_address} eq '0000:c6:00.0' } @devices;
 my ($d) = grep { $_->{pci_address} eq '0000:08:00.0' } @devices;
 is($a->{history_id}, 'pci0000c6000', 'PCI history ID is stable');
 like($a->{card}, qr/^amd\d+$/, 'AMD state filename cannot be classified as Intel');
-is($a->{name}, 'AMD GPU (0x1900)', 'missing product name uses PCI identity');
+is($a->{name}, 'HawkPoint1 [Radeon 760M / 780M Graphics]',
+    'APU without a sysfs product name uses the PCI database name for its full address');
 is($d->{name}, 'Radeon Test GPU', 'driver product name retained');
+{
+    no warnings 'redefine';
+    local *PVE::SysFSTools::lspci = sub { return [{ id => '0000:c6:00.0' }]; };
+    my ($unnamed) = grep { $_->{pci_address} eq '0000:c6:00.0' } get_amd_gpu_devices("$dir/drm");
+    is($unnamed->{name}, 'AMD GPU (0x1900)', 'unknown PCI database name retains the device ID fallback');
+}
+{
+    no warnings 'redefine';
+    local *PVE::SysFSTools::lspci = sub { return []; };
+    my ($missing) = grep { $_->{pci_address} eq '0000:c6:00.0' } get_amd_gpu_devices("$dir/drm");
+    is($missing->{name}, 'AMD GPU (0x1900)', 'missing PCI entry does not prevent GPU discovery');
+}
 write_file("$apu/gpu_busy_percent", '0');
 write_file("$apu/mem_info_vram_used", 67108864);
 write_file("$apu/mem_info_vram_total", 4294967296);
