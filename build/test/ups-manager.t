@@ -197,17 +197,71 @@ close $fh;
 like($monitors, qr/MONITOR rack\@localhost 1 monitor new-secret primary/, 'updates the selected monitoring credential');
 like($monitors, qr/MONITOR remote\@other 1 other remote-secret secondary/, 'preserves unrelated remote monitoring');
 
+{
+    no warnings qw(redefine once);
+    $view = $manager->read_config('ups.conf');
+    $changed = $view->{text} =~ s/port = auto/port = \/dev\/ttyS0/r;
+    $manager->stage_config('ups.conf', $changed, $view->{digest}, 0);
+    my $service_calls = 0;
+    $manager->{services} = sub { $service_calls++ };
+    my $run_command = \&PVE::Tools::run_command;
+    local *PVE::Tools::run_command = sub {
+        my ($command) = @_;
+        die "simulated metadata copy failure\n" if $command->[0] eq '/usr/bin/cp';
+        return $run_command->(@_);
+    };
+    ok(!eval { $manager->apply(1); 1 }, 'metadata preservation failure aborts apply');
+    like($@, qr/simulated metadata copy failure/, 'reports the metadata preservation error');
+    open my $in, '<', $path or die $!;
+    like(do { local $/; <$in> }, qr/port = auto/, 'metadata failure leaves the live configuration unchanged');
+    close $in;
+    is($service_calls, 0, 'metadata failure does not update services');
+    ok($manager->read_config('ups.conf')->{staged}, 'metadata failure retains staged edits');
+    is_deeply([glob("$config/.pve-mods-ups-*")], [], 'metadata failure removes the temporary file');
+    $manager->discard();
+    $manager->{services} = sub { };
+}
+
 SKIP: {
-    skip 'setfattr is not available', 2 unless -x '/usr/bin/setfattr';
+    skip 'xattr test tools are not available', 2 unless -x '/usr/bin/setfattr' && -x '/usr/bin/getfattr';
     skip 'test filesystem does not support user xattrs', 2
         if system('/usr/bin/setfattr', '-n', 'user.pve_mods_test', '-v', 'value', $path) != 0;
     $view = $manager->read_config('ups.conf');
     $changed = $view->{text};
     $changed =~ s/port = auto/port = \/dev\/ttyS0/;
     $manager->stage_config('ups.conf', $changed, $view->{digest}, 0);
-    ok(!eval { $manager->apply(1); 1 }, 'refuses to overwrite extended attributes or ACLs');
-    like($@, qr/extended attributes or ACLs/, 'reports metadata preservation failure');
+    $manager->apply(1);
+    open my $in, '<', $path or die $!;
+    like(do { local $/; <$in> }, qr/port = \/dev\/ttyS0/, 'applies configuration with extended attributes');
+    close $in;
+    my $attribute = '';
+    PVE::Tools::run_command(
+        ['/usr/bin/getfattr', '--absolute-names', '--only-values', '-n', 'user.pve_mods_test', $path],
+        outfunc => sub { $attribute .= $_[0] },
+    );
+    is($attribute, 'value', 'atomic replacement preserves the extended attribute value');
     system('/usr/bin/setfattr', '-x', 'user.pve_mods_test', $path) == 0 or die 'Cannot remove test xattr';
+}
+
+SKIP: {
+    skip 'ACL test tools are not available', 2 unless -x '/usr/bin/setfacl' && -x '/usr/bin/getfacl';
+    skip 'test filesystem does not support ACLs', 2
+        if system('/usr/bin/setfacl', '-m', 'u:65534:r--', $path) != 0;
+    my $read_acl = sub {
+        my $acl = '';
+        PVE::Tools::run_command(
+            ['/usr/bin/getfacl', '--absolute-names', '--omit-header', '--numeric', $path],
+            outfunc => sub { $acl .= "$_[0]\n" },
+        );
+        return $acl;
+    };
+    my $acl = $read_acl->();
+    $view = $manager->read_config('ups.conf', 1);
+    $manager->stage_config('ups.conf', "$view->{text}\n# ACL edit\n", $view->{digest}, 0, 1);
+    $manager->apply(1);
+    is($read_acl->(), $acl, 'atomic replacement preserves the complete access ACL');
+    ok(!$manager->read_config('ups.conf')->{staged}, 'configuration with an ACL applies successfully');
+    system('/usr/bin/setfacl', '-b', $path) == 0 or die 'Cannot remove test ACL';
 }
 
 $manager->discard();

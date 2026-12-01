@@ -28,7 +28,7 @@ sub _filename {
 }
 
 sub _read {
-    my ($path, $max) = @_;
+    my ($path, $max, $keep_open) = @_;
     $max //= 1024 * 1024;
     sysopen(my $fh, $path, O_RDONLY | O_NOFOLLOW) or die "Cannot open $path: $!\n";
     my @stat = stat($fh);
@@ -41,21 +41,32 @@ sub _read {
         $data .= $chunk;
         die "File is too large: $path\n" if length($data) > $max;
     }
+    my $metadata = { mode => $stat[2] & 07777, uid => $stat[4], gid => $stat[5] };
+    return ($data, $metadata, $fh) if $keep_open;
     close($fh) or die "Cannot close $path: $!\n";
-    return ($data, { mode => $stat[2] & 07777, uid => $stat[4], gid => $stat[5] });
+    return ($data, $metadata);
 }
 
 sub _atomic {
-    my ($path, $data, $metadata) = @_;
+    my ($path, $data, $metadata, $source) = @_;
     my ($dir) = $path =~ m{^(.*)/[^/]+$};
     my ($fh, $tmp) = tempfile('.pve-mods-ups-XXXXXXXX', DIR => $dir, UNLINK => 0);
     my $ok = eval {
         binmode($fh);
         print {$fh} $data or die "Cannot write temporary NUT file: $!\n";
         $fh->flush or die "Cannot flush temporary NUT file: $!\n";
+        if ($source) {
+            # Use the validated inode, not a path that could have become a symlink.
+            PVE::Tools::run_command(
+                ['/usr/bin/cp', '--attributes-only', '--preserve=mode,ownership,xattr', '--dereference', '--',
+                 "/proc/$$/fd/" . fileno($source), $tmp],
+                timeout => 10,
+            );
+        } else {
+            chown($metadata->{uid}, $metadata->{gid}, $tmp) == 1 or die "Cannot set NUT file ownership: $!\n";
+            chmod($metadata->{mode}, $tmp) == 1 or die "Cannot set NUT file permissions: $!\n";
+        }
         $fh->sync or die "Cannot sync temporary NUT file: $!\n";
-        chown($metadata->{uid}, $metadata->{gid}, $tmp) == 1 or die "Cannot set NUT file ownership: $!\n";
-        chmod($metadata->{mode}, $tmp) == 1 or die "Cannot set NUT file permissions: $!\n";
         close($fh) or die "Cannot close temporary NUT file: $!\n";
         rename($tmp, $path) or die "Cannot replace $path: $!\n";
         sysopen(my $dirfh, $dir, O_RDONLY | O_DIRECTORY) or die "Cannot open $dir for sync: $!\n";
@@ -1211,18 +1222,6 @@ sub _services {
     }
 }
 
-sub _assert_no_xattrs {
-    my ($path) = @_;
-    my $has_attributes = 0;
-    PVE::Tools::run_command(
-        ['/usr/bin/getfattr', '--no-dereference', '--absolute-names', '-m', '-', $path],
-        timeout => 10,
-        outfunc => sub { $has_attributes = 1 if $_[0] !~ /^\s*(?:#|$)/ },
-        errfunc => sub { },
-    );
-    die "Cannot safely replace $path: extended attributes or ACLs are present\n" if $has_attributes;
-}
-
 sub _systemctl {
     my ($self, @args) = @_;
     return $self->{systemctl}->(@args) if $self->{systemctl};
@@ -1313,24 +1312,22 @@ sub apply {
         print STDOUT "Checking staged NUT configuration...\n";
         _validate($pending);
 
-        my %metadata;
         for my $name (@names) {
             my $entry = $pending->{files}{$name};
             my $path = $self->_filename($name);
-            my ($live, $metadata) = _read($path);
-            _assert_no_xattrs($path);
+            my ($live) = _read($path);
             die "NUT configuration changed on disk; discard staged changes and reload\n"
                 if sha256_hex($live) ne $entry->{base};
-            $metadata{$name} = $metadata;
         }
 
         my $ok = eval {
             for my $name (@names) {
                 my $entry = $pending->{files}{$name};
-                my ($current) = _read($self->_filename($name));
+                my ($current, $metadata, $source) = _read($self->_filename($name), undef, 1);
                 die "NUT configuration changed during apply\n" if sha256_hex($current) ne $entry->{base};
                 print STDOUT "Applying $name...\n";
-                _atomic($self->_filename($name), $entry->{content}, $metadata{$name});
+                _atomic($self->_filename($name), $entry->{content}, $metadata, $source);
+                close($source) or die "Cannot close NUT configuration: $!\n";
             }
             print STDOUT "Updating NUT services...\n";
             $self->_services();
