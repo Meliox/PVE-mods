@@ -240,8 +240,10 @@ Reads device and `amdgpu` hwmon sysfs files directly, so no ROCm or AMD-SMI is n
 
 `pve-mods-configure` detects AMD GPUs automatically and enables monitoring when one is found.
 
-GPU names use the sysfs product name when available, otherwise the host's PCI
-device database. Unknown devices retain an `AMD GPU (0x...)` label.
+GPU names use the sysfs product name when available, otherwise the device and
+revision are matched against `/usr/share/libdrm/amdgpu.ids` for a name such as
+`AMD Radeon 780M Graphics`. If no match is available, the host's PCI device
+database is used. Unknown devices retain an `AMD GPU (0x...)` label.
 
 | Metric | Unit |
 |--------|------|

@@ -73,6 +73,33 @@ is($d->{name}, 'Radeon Test GPU', 'driver product name retained');
     my ($missing) = grep { $_->{pci_address} eq '0000:c6:00.0' } get_amd_gpu_devices("$dir/drm");
     is($missing->{name}, 'AMD GPU (0x1900)', 'missing PCI entry does not prevent GPU discovery');
 }
+my $ids_file = "$dir/amdgpu.ids";
+write_file($ids_file, "# AMDGPU IDs\n1.0.0\n1900,\tC1,\tAMD Radeon 760M Graphics\n1900,\tC5,\tAMD Radeon 780M Graphics\n");
+write_file("$apu/revision", '0xc5');
+write_file("$discrete/revision", '0xc5');
+{
+    no warnings 'redefine';
+    local *PVE::SysFSTools::lspci = sub { die "PCI fallback should not be needed\n"; };
+    my ($named) = grep { $_->{pci_address} eq '0000:c6:00.0' } get_amd_gpu_devices("$dir/drm", $ids_file);
+    is($named->{name}, 'AMD Radeon 780M Graphics', 'reported Hawk Point device and revision resolve to the exact marketing name');
+    my ($product) = grep { $_->{pci_address} eq '0000:08:00.0' } get_amd_gpu_devices("$dir/drm", $ids_file);
+    is($product->{name}, 'Radeon Test GPU', 'sysfs product name takes precedence over the AMDGPU database');
+    write_file("$apu/revision", '0xc1');
+    my ($other) = grep { $_->{pci_address} eq '0000:c6:00.0' } get_amd_gpu_devices("$dir/drm", $ids_file);
+    is($other->{name}, 'AMD Radeon 760M Graphics', 'shared PCI device ID does not misidentify another GPU revision');
+}
+{
+    no warnings 'redefine';
+    local *PVE::SysFSTools::lspci = sub {
+        return [{ id => '0000:c6:00.0', device_name => 'HawkPoint1 [Radeon 760M / 780M Graphics]' }];
+    };
+    write_file("$apu/revision", '0xff');
+    my ($unknown) = grep { $_->{pci_address} eq '0000:c6:00.0' } get_amd_gpu_devices("$dir/drm", $ids_file);
+    is($unknown->{name}, 'HawkPoint1 [Radeon 760M / 780M Graphics]', 'unknown revision retains the PCI database fallback');
+    write_file("$apu/revision", '0xc5');
+    my ($missing) = grep { $_->{pci_address} eq '0000:c6:00.0' } get_amd_gpu_devices("$dir/drm", "$dir/missing.ids");
+    is($missing->{name}, 'HawkPoint1 [Radeon 760M / 780M Graphics]', 'missing AMDGPU database retains the PCI database fallback');
+}
 write_file("$apu/gpu_busy_percent", '0');
 write_file("$apu/mem_info_vram_used", 67108864);
 write_file("$apu/mem_info_vram_total", 4294967296);

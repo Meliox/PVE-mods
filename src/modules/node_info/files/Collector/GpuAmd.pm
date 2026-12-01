@@ -47,9 +47,33 @@ sub _number {
     return $value / ($scale || 1);
 }
 
+sub _amdgpu_product_name {
+    my ($device_id, $revision, $ids_file) = @_;
+    return undef unless defined $revision && -e $ids_file;
+    $device_id =~ s/^0x//i;
+    $revision =~ s/^0x//i;
+
+    my $fh;
+    if (!open($fh, '<', $ids_file)) {
+        warn "AMD GPU: cannot read $ids_file: $!\n";
+        return undef;
+    }
+    my $name;
+    while (my $line = <$fh>) {
+        next unless $line =~ /^([0-9a-f]{4}),\s*([0-9a-f]{2}),\s*(\S.*?)\s*$/i;
+        if (lc($1) eq lc($device_id) && lc($2) eq lc($revision)) {
+            $name = $3;
+            last;
+        }
+    }
+    close($fh) or warn "AMD GPU: cannot close $ids_file: $!\n";
+    return $name;
+}
+
 sub get_amd_gpu_devices {
-    my ($drm_root) = @_;
+    my ($drm_root, $ids_file) = @_;
     $drm_root //= '/sys/class/drm';
+    $ids_file //= '/usr/share/libdrm/amdgpu.ids';
     if ($config{debug}{amd_mode}) {
         my $file = $config{debug}{amd_devices_file};
         open my $fh, '<', $file or die "AMD GPU: cannot open debug fixture $file: $!\n";
@@ -82,13 +106,14 @@ sub get_amd_gpu_devices {
         next unless defined $driver && $driver =~ m{/amdgpu$};
         my ($pci) = $device_path =~ m{/([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7])$};
         next unless defined $pci && !$seen{$pci}++;
+        my $device_id = _read("$device_path/device") // 'unknown';
         my $product = _read("$device_path/product_name");
+        $product ||= _amdgpu_product_name($device_id, _read("$device_path/revision"), $ids_file);
         if (!$product) {
             $pci_devices //= PVE::SysFSTools::lspci(undef, 1);
             my ($pci_device) = grep { lc($_->{id}) eq lc($pci) } @$pci_devices;
             $product = $pci_device->{device_name} if $pci_device;
         }
-        my $device_id = _read("$device_path/device") // 'unknown';
         push @devices, {
             card => "amd$index",
             name => $product || "AMD GPU ($device_id)",
