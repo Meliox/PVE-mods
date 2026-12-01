@@ -78,6 +78,55 @@ var pveModsUPSAutoStage = function (owner, fields, options) {
     };
 };
 
+var pveModsUPSApplyViewer = function (upid, taskDone) {
+    const viewer = Ext.create('Proxmox.window.TaskViewer', { upid: upid, taskDone: taskDone });
+    const tabs = viewer.down('tabpanel');
+    const status = tabs.items.getAt(1);
+    // The viewer uses this grid to track task completion, even without its tab.
+    tabs.remove(status, false);
+    viewer.on('destroy', () => status.destroy());
+    viewer.show();
+};
+
+var pveModsUPSConfirmApply = function (owner, warning, canProceed, setChecking, apply) {
+    setChecking(true);
+    const finish = function (data, error) {
+        if (owner.destroyed) { return; }
+        setChecking(false);
+        if (!canProceed()) { return; }
+        const valid = data && typeof data.client === 'string' && typeof data.server === 'string'
+            && Array.isArray(data.errors) && /^[a-f0-9]{64}$/.test(data.digest)
+            && (data.tested === true || data.tested === false || data.tested === 0 || data.tested === 1);
+        const tested = valid && !!data.tested;
+        const params = {};
+        let message = Ext.htmlEncode(warning);
+        if (!tested) {
+            params.version_ack = 1;
+            if (valid) { params.version_digest = data.digest; }
+            else { params.version_unknown = 1; }
+            const readable = valid && data.client && data.server && data.errors.length === 0;
+            const details = valid
+                ? [`${gettext('Current client version')}: ${data.client || gettext('Unavailable')}`,
+                    `${gettext('Current server version')}: ${data.server || gettext('Unavailable')}`, ...data.errors]
+                : [`${gettext('Current NUT versions')}: ${gettext('Unavailable')}`,
+                    `${gettext('Unable to check NUT versions')}: ${error || gettext('Invalid version response')}`];
+            const heading = readable
+                ? gettext('One or more current NUT versions are not in the list of tested versions.')
+                : gettext('One or more current NUT versions could not be verified.');
+            message += '<br><br>' + [heading, ...details, gettext('Tested NUT version: 2.8.4'),
+                gettext('Apply anyway?')].map(Ext.htmlEncode).join('<br>');
+        }
+        Ext.Msg.confirm(gettext('Confirm'), message, function (answer) {
+            if (answer === 'yes' && !owner.destroyed && canProceed()) { apply(params); }
+        });
+    };
+    Proxmox.Utils.API2Request({
+        url: `/nodes/${encodeURIComponent(owner.nodename)}/pve-mods-ups-version`, method: 'GET',
+        success: response => finish(response.result?.data),
+        failure: response => finish(undefined, response.message || gettext('Request failed')),
+    });
+};
+
 var pveModsUPSOverall = function (owner, onUpdate) {
     const base = `/nodes/${encodeURIComponent(owner.nodename)}`;
     let generation = 0;
@@ -114,20 +163,23 @@ var pveModsUPSOverall = function (owner, onUpdate) {
                     success: function (response) {
                         if (!owner.destroyed && currentGeneration === generation) {
                             receive(response.result.data, label);
-                            update();
-                            if (--pending === 0 && onDone) { onDone(); }
+                            if (--pending === 0) {
+                                update();
+                                if (onDone) { onDone(); }
+                            }
                         }
                     },
                     failure: function (response) {
                         if (!owner.destroyed && currentGeneration === generation) {
                             issues[label] = `${label}: ${response.message || gettext('Request failed')}`;
-                            update();
-                            if (--pending === 0 && onDone) { onDone(); }
+                            if (--pending === 0) {
+                                update();
+                                if (onDone) { onDone(); }
+                            }
                         }
                     },
                 });
             };
-            update();
             get('pve-mods-ups-config', { file: 'nut.conf' }, gettext('NUT mode'), function (data, label) {
                 if (data.staged || data.conflict) {
                     issues[label] = gettext('Live NUT mode is unavailable while nut.conf has staged changes.');
@@ -240,7 +292,6 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
             const refreshOverall = function () {
                 if (Proxmox.UserName !== 'root@pam' || overallBusy || me.destroyed || !me.isVisible(true)) { return; }
                 overallBusy = true;
-                setOverallStatus({ active: undefined, issues: [] });
                 const generation = ++overallGeneration;
                 const complete = () => { if (generation === overallGeneration) { overallBusy = false; } };
                 Proxmox.Utils.API2Request({
@@ -334,7 +385,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
                 store: store,
                 columns: [
                     {
-                        header: gettext('Overall status'), width: 110, align: 'center',
+                        header: gettext('Overall status'), width: 110, minWidth: 110, align: 'center',
                         hidden: Proxmox.UserName !== 'root@pam',
                         renderer: function (value, meta) {
                             const active = listIssue && overallStatus.active !== false ? undefined : overallStatus.active;
@@ -348,15 +399,15 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
                             return `<span role="img" aria-label="${Ext.htmlEncode(description)}">${pveModsUPSOverallIcon(active)}</span>`;
                         },
                     },
-                    { header: gettext('Name'), dataIndex: 'name', flex: 1, renderer: text },
-                    { header: gettext('Model'), dataIndex: 'model', flex: 2, renderer: text },
-                    { header: gettext('Driver'), dataIndex: 'driver', flex: 1, renderer: text },
-                    { header: gettext('Status'), dataIndex: 'status', flex: 1, renderer: statusText },
-                    { header: gettext('Battery') + ' (%)', dataIndex: 'charge', width: 110, renderer: text },
-                    { header: gettext('Runtime left'), dataIndex: 'runtime', width: 110, renderer: runtime },
-                    { header: gettext('Load') + ' (%)', dataIndex: 'load', width: 100, renderer: text },
-                    { header: gettext('Power') + ' (W)', dataIndex: 'power', width: 110, renderer: text },
-                    { header: gettext('Nominal power') + ' (W)', dataIndex: 'nominal', width: 140, renderer: text },
+                    { header: gettext('Name'), dataIndex: 'name', flex: 1, minWidth: 120, renderer: text },
+                    { header: gettext('Model'), dataIndex: 'model', flex: 2, minWidth: 180, renderer: text },
+                    { header: gettext('Driver'), dataIndex: 'driver', flex: 1, minWidth: 130, renderer: text },
+                    { header: gettext('Status'), dataIndex: 'status', flex: 1, minWidth: 160, renderer: statusText },
+                    { header: gettext('Battery') + ' (%)', dataIndex: 'charge', width: 110, minWidth: 110, renderer: text },
+                    { header: gettext('Runtime left'), dataIndex: 'runtime', width: 110, minWidth: 110, renderer: runtime },
+                    { header: gettext('Load') + ' (%)', dataIndex: 'load', width: 100, minWidth: 100, renderer: text },
+                    { header: gettext('Power') + ' (W)', dataIndex: 'power', width: 110, minWidth: 110, renderer: text },
+                    { header: gettext('Nominal power') + ' (W)', dataIndex: 'nominal', width: 140, minWidth: 140, renderer: text },
                 ],
                 viewConfig: {
                     emptyText: gettext('No UPS devices found'),
@@ -437,7 +488,8 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSBasic')) {
                 fieldLabel: gettext('NUT tools'), value: gettext('Loading versions...'), anchor: '100%',
             });
             const overall = Ext.create('Ext.form.field.Display', {
-                fieldLabel: gettext('Overall status'), value: gettext('Checking...'),
+                fieldLabel: gettext('Overall status'),
+                value: pveModsUPSOverallHTML({ active: undefined, running: undefined, reachable: undefined, shutdown: undefined, issues: [] }),
                 htmlEncode: false, anchor: '100%',
             });
             const device = Ext.create('Ext.form.field.ComboBox', {
@@ -529,14 +581,16 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSBasic')) {
                     else { auto.suspend(() => { mode.setValue(data.mode); mode.resetOriginalValue(); }); }
                     const selected = data.devices.find(item => item.name === (preferredName || device.getValue())) || data.devices[0];
                     device.setValue(selected ? selected.name : '');
-                    device.setVisible(data.devices.length > 1);
+                    device.setVisible(false);
                     mode.setDisabled(!!data.conflict && !(sent && mode.isDirty()));
                     updateMode();
                     device.resetOriginalValue();
                     const message = data.conflict
                         ? gettext('Configuration changed on disk. Discard staged changes in advanced configuration.')
-                        : !data.staged && !selected && ['standalone', 'netserver'].includes(data.mode)
-                                ? gettext('No local UPS is configured. Add a UPS to get started.') : '';
+                        : data.devices.length > 1
+                            ? gettext('Only one local UPS is supported. Resolve existing UPS entries in Advanced before editing the device.')
+                            : !selected && ['standalone', 'netserver'].includes(data.mode)
+                                ? gettext('No local UPS is configured. Enter its settings on the UPS device tab.') : '';
                     status.setValue(Ext.htmlEncode(message));
                     status.setVisible(!!message);
                     if (onLoaded) { onLoaded(selected); }
@@ -568,17 +622,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSBasic')) {
                         return;
                     }
                     Ext.create('PVE.node.PVEModsUPSDevice', {
-                        nodename: me.nodename, nutDigest: data.nut_digest, upsDigest: data.ups_digest,
-                        autoScan: scan, onDiscovered: onDiscovered,
-                        onStaged: function (name) {
-                            load(name, function (selected) {
-                                const active = tabs.getActiveTab();
-                                if (active && active.group === 'device_setup') {
-                                    active.deviceName = selected ? selected.name : '';
-                                    active.loadSettings();
-                                }
-                            });
-                        },
+                        nodename: me.nodename, autoScan: scan, onDiscovered: onDiscovered,
                     }).show();
                 });
             };
@@ -588,7 +632,10 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSBasic')) {
                     success: function (response) {
                         if (me.destroyed) { return; }
                         const data = response.result.data;
-                        versions.setValue(Ext.htmlEncode(`${gettext('Client')}: ${data.client}; ${gettext('Server')}: ${data.server}`));
+                        const message = [`${gettext('Client')}: ${data.client || gettext('Unavailable')}; ${gettext('Server')}: ${data.server || gettext('Unavailable')}`,
+                            ...(data.errors || []),
+                            ...(data.tested ? [] : [gettext('NUT versions are untested or unavailable; confirmation is required before applying.')])].join(' ');
+                        versions.setValue(Ext.htmlEncode(message));
                     },
                     failure: function (response) {
                         if (!me.destroyed) {
@@ -613,7 +660,13 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSBasic')) {
                     common,
                     { xtype: 'pveModsUPSOptions', title: gettext('UPS device'), nodename: me.nodename, group: 'device_setup', localOnly: true,
                         deviceSelector: [device], scanUSB: onDiscovered => openDevice(true, onDiscovered),
-                        addUPS: () => openDevice(false),
+                        onCreated: function (name) {
+                            current.devices = [{ name: name }];
+                            devices.loadData(current.devices);
+                            device.setValue(name);
+                            device.resetOriginalValue();
+                            updateMode();
+                        },
                         onRenamed: function (oldName, newName) {
                             const item = current?.devices.find(entry => entry.name === oldName);
                             if (item) { item.name = newName; devices.loadData(current.devices); }
@@ -637,6 +690,10 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSBasic')) {
                             return false;
                         }
                         if (['device', 'device_setup', 'thresholds', 'shutdown_ups'].includes(next.group)) {
+                            if (current?.devices.length > 1) {
+                                Ext.Msg.alert(gettext('Configuration'), gettext('Only one local UPS is supported. Resolve existing UPS entries in Advanced before editing the device.'));
+                                return false;
+                            }
                             const name = device.getValue();
                             if (!name && next.group !== 'device_setup') {
                                 Ext.Msg.alert(gettext('Configuration'), gettext('Select a configured UPS on the UPS device tab first.'));
@@ -667,15 +724,12 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSBasic')) {
                             if (busy && !active?.hasDraft()) { return; }
                             const proceed = function () {
                                 if (!activeClean()) { return; }
-                                Ext.Msg.confirm(gettext('Confirm'), gettext('Apply all staged NUT files? This can interrupt monitoring or cause an immediate node shutdown.'), function (answer) {
-                                    if (answer !== 'yes' || me.destroyed || !activeClean()) { return; }
-                                    request('POST', 'pve-mods-ups-config', { action: 'apply', confirm: 1 }, function (upid) {
-                                        Ext.create('Proxmox.window.TaskProgress', {
-                                            upid: upid,
-                                            taskDone: function () {
-                                                if (!me.destroyed && activeClean()) { tabs.getActiveTab().loadSettings(); }
-                                            },
-                                        }).show();
+                                pveModsUPSConfirmApply(me, gettext('Apply all staged NUT files? This can interrupt monitoring or cause an immediate node shutdown.'),
+                                activeClean, value => { busy = value; me.setLoading(value); }, function (versionParams) {
+                                    request('POST', 'pve-mods-ups-config', { action: 'apply', confirm: 1, ...versionParams }, function (upid) {
+                                        pveModsUPSApplyViewer(upid, function () {
+                                            if (!me.destroyed && activeClean()) { tabs.getActiveTab().loadSettings(); }
+                                        });
                                     });
                                 });
                             };
@@ -715,7 +769,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSBasic')) {
 if (!Ext.ClassManager.get('PVE.node.PVEModsUPSDevice')) {
     Ext.define('PVE.node.PVEModsUPSDevice', {
         extend: 'Ext.window.Window',
-        title: gettext('Add UPS'),
+        title: gettext('Select USB device'),
         width: 720,
         height: 600,
         modal: true,
@@ -727,8 +781,6 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSDevice')) {
             let results = [];
             let warnings = [];
             let busy = false;
-            let allowClose = false;
-            let suggestedName;
             const discovered = Ext.create('Ext.form.field.ComboBox', {
                 fieldLabel: gettext('Discovered USB UPS'), labelWidth: 210, anchor: '100%',
                 store: store, valueField: 'name', displayField: 'name', queryMode: 'local',
@@ -738,33 +790,16 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSDevice')) {
                         const record = Array.isArray(records) ? records[0] : records;
                         const selected = results.find(item => item.name === record.get('name'));
                         showSelected(selected);
-                        if (!me.onDiscovered) { useSelected(selected); }
                     },
                 },
             });
-            const fields = [
-                ['name', gettext('UPS name'), /^[A-Za-z0-9._-]{1,64}$/, 64, false],
-                ['driver', gettext('NUT driver'), /^[A-Za-z0-9_-]{1,64}$/, 64, false],
-                ['port', gettext('Port'), /^[A-Za-z0-9_./:-]{1,128}$/, 128, false],
-                ['vendorid', gettext('USB vendor ID'), null, 2048, true],
-                ['productid', gettext('USB product ID'), null, 2048, true],
-                ['serial', gettext('USB serial'), null, 2048, true],
-                ['vendor', gettext('USB vendor'), null, 2048, true],
-                ['product', gettext('USB product'), null, 2048, true],
-                ['desc', gettext('Description'), null, 2048, true],
-            ].map(([name, label, regex, maxLength, allowBlank]) => Ext.create('Ext.form.field.Text', {
-                name: name, fieldLabel: label, labelWidth: 210, anchor: '100%',
-                regex: regex || undefined, maxLength: maxLength, allowBlank: allowBlank,
-            }));
             const status = Ext.create('Ext.form.field.Display', { value: '' });
             const preview = Ext.create('Ext.form.field.Display', { value: '' });
             const form = Ext.create('Ext.form.Panel', {
                 bodyPadding: 15, scrollable: true,
                 items: [
-                    { xtype: 'displayfield', value: me.onDiscovered
-                        ? gettext('Select a discovered USB device to fill the existing UPS settings. Scanning probes USB and may affect active devices.')
-                        : gettext('Enter a device manually or scan for USB devices. Scanning probes USB and may affect active devices. A unique serial may be needed when devices share IDs.') },
-                    discovered, ...(me.onDiscovered ? [preview] : fields), status,
+                    { xtype: 'displayfield', value: gettext('Select a discovered USB device to fill the UPS settings. Scanning probes USB and may affect active devices.') },
+                    discovered, preview, status,
                 ],
             });
             const request = function (endpoint, params, success) {
@@ -797,32 +832,12 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSDevice')) {
             };
             const useSelected = function (selected) {
                 if (!selected || busy) { return; }
-                const use = function () {
-                    const values = { ...selected, desc: selected.product || '' };
-                    for (const key of ['serial', 'vendor', 'product']) {
-                        values[key] = (selected[key] || '').replace(/[\\.^$|?*+()[\]{}]/g, '\\$&');
-                    }
-                    if (me.onDiscovered) {
-                        const onDiscovered = me.onDiscovered;
-                        allowClose = true;
-                        me.close();
-                        onDiscovered(values, warnings);
-                    } else {
-                        fields.forEach(field => {
-                            if (field.name !== 'name') {
-                                field.setValue(values[field.name] || '');
-                            } else if (!field.getValue() || field.getValue() === suggestedName) {
-                                field.setValue(values.name);
-                                suggestedName = values.name;
-                            }
-                        });
-                    }
-                };
-                if (fields.some(field => field.name !== 'name' && field.isDirty())) {
-                    Ext.Msg.confirm(gettext('Replace device fields'), gettext('Replace the current device fields with the selected scan result?'), function (answer) {
-                        if (answer === 'yes' && !me.destroyed) { use(); }
-                    });
-                } else { use(); }
+                const values = { ...selected, desc: selected.product || '' };
+                for (const key of ['serial', 'vendor', 'product']) {
+                    values[key] = (selected[key] || '').replace(/[\\.^$|?*+()[\]{}]/g, '\\$&');
+                }
+                me.close();
+                me.onDiscovered(values, warnings);
             };
             const scan = function () {
                 if (busy) { return; }
@@ -835,22 +850,18 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSDevice')) {
                         store.loadData(results);
                         discovered.setValue('');
                         showSelected(undefined);
-                        const message = me.onDiscovered && results.length
+                        const message = results.length
                             ? gettext('Select a discovered USB device and use it to fill the UPS settings.')
-                            : results.length > 1 ? gettext('Select a discovered USB device.')
-                            : results.length ? gettext('USB device discovered. Review its settings before staging.')
-                                : gettext('No compatible USB devices found.');
+                            : gettext('No compatible USB devices found.');
                         status.setValue(Ext.htmlEncode([message, ...warnings].join(' ')));
                         if (results.length === 1) {
                             discovered.setValue(results[0].name);
                             showSelected(results[0]);
-                            if (!me.onDiscovered) { useSelected(results[0]); }
                         }
                     });
                 });
             };
             Ext.apply(me, {
-                ...(me.onDiscovered ? { title: gettext('Select USB device') } : {}),
                 items: [form],
                 buttons: [
                     {
@@ -861,32 +872,12 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSDevice')) {
                         text: gettext('Use selected device'),
                         handler: function () { useSelected(results.find(item => item.name === discovered.getValue())); },
                     },
-                    ...(!me.onDiscovered ? [{
-                        text: gettext('Stage new UPS'),
-                        handler: function () {
-                            if (busy || !form.getForm().isValid()) { return; }
-                            const values = Object.fromEntries(fields.map(field => [field.name, field.getValue() || '']));
-                            request('pve-mods-ups-devices', {
-                                ...values, nut_digest: me.nutDigest, ups_digest: me.upsDigest,
-                            }, function () {
-                                allowClose = true;
-                                me.close();
-                                me.onStaged(values.name);
-                            });
-                        },
-                    }] : []),
                     { text: gettext('Close'), handler: function () { me.close(); } },
                 ],
                 listeners: {
                     afterrender: function () { if (me.autoScan) { scan(); } },
                     beforeclose: function () {
                         if (busy) { return false; }
-                        if (!allowClose && form.getForm().isDirty()) {
-                            Ext.Msg.confirm(gettext('Unsaved changes'), gettext('Close without staging your changes?'), function (answer) {
-                                if (answer === 'yes') { allowClose = true; me.close(); }
-                            });
-                            return false;
-                        }
                     },
                 },
             });
@@ -1021,12 +1012,13 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSOptions')) {
             });
             let current;
             let busy = false;
-            const request = function (method, params, success, failure) {
+            let createdSnapshot;
+            const request = function (method, params, success, failure, endpoint) {
                 if (busy) { return; }
                 busy = true;
                 me.setLoading(true);
                 Proxmox.Utils.API2Request({
-                    url: url, method: method, params: params,
+                    url: endpoint || url, method: method, params: params,
                     success: function (response) {
                         busy = false;
                         if (!me.destroyed) { me.setLoading(false); success(response.result.data); }
@@ -1046,12 +1038,13 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSOptions')) {
                 current = undefined;
                 if (me.group === 'device_setup' && !me.deviceName) {
                     auto.suspend(() => fields.forEach(field => {
-                        field.setValue('');
+                        field.setValue(['pollonly', 'lbrb_log_delay_without_calibrating', 'onlinedischarge_calibration'].includes(field.name) ? false : '');
                         field.resetOriginalValue();
-                        field.setDisabled(true);
+                        field.setDisabled(false);
                     }));
-                    status.setValue(Ext.htmlEncode(gettext('No UPS selected. Scan USB or add a UPS.')));
-                    if (done) { done(false); }
+                    current = { creating: true };
+                    status.setValue(Ext.htmlEncode(gettext('Enter UPS settings or scan USB. Valid settings are staged automatically.')));
+                    if (done) { done(true); }
                     return;
                 }
                 request('GET', params(), function (data) {
@@ -1074,6 +1067,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSOptions')) {
                         return;
                     }
                     current = data;
+                    createdSnapshot = undefined;
                     const loaded = fields.map(field =>
                         ['LOCAL_SHUTDOWN', 'pollonly', 'lbrb_log_delay_without_calibrating', 'onlinedischarge_calibration'].includes(field.name) ? values[field.name] === '1' : values[field.name]);
                     if (sent) { auto.restore(sent, loaded); }
@@ -1090,14 +1084,21 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSOptions')) {
                 }, () => { if (done) { done(false); } });
             };
             const auto = pveModsUPSAutoStage(me, fields, {
-                dirty: () => form.getForm().isDirty(),
-                ready: () => !!current && !current.conflict && form.getForm().isValid(),
+                dirty: () => form.getForm().isDirty() || !!createdSnapshot,
+                ready: () => (!!current && !current.conflict || !!createdSnapshot) && form.getForm().isValid()
+                    && (me.group !== 'device_setup' || fields.filter(field => ['new_name', 'driver', 'port'].includes(field.name))
+                        .every(field => !!field.getValue())),
                 invalid: () => Ext.Msg.alert(gettext('Unsaved changes'), gettext('Correct invalid settings before continuing.')),
                 stage: function (sent, done) {
+                    if (createdSnapshot) {
+                        load(createdSnapshot, done);
+                        return;
+                    }
                     const values = Object.fromEntries(fields.map((field, index) => [field.name,
                         ['LOCAL_SHUTDOWN', 'pollonly', 'lbrb_log_delay_without_calibrating', 'onlinedischarge_calibration'].includes(field.name) ? (sent[index] ? '1' : '0') : String(sent[index] ?? '')]));
-                    if (me.group === 'device_setup') { values.monitor_digest = current.monitor_digest; }
-                    request('PUT', { ...params(), digest: current.digest, values: JSON.stringify(values) },
+                    const stageValues = function () {
+                        if (me.group === 'device_setup') { values.monitor_digest = current.monitor_digest; }
+                        request('PUT', { ...params(), digest: current.digest, values: JSON.stringify(values) },
                         function () {
                             if (me.group === 'device_setup' && values.new_name !== me.deviceName) {
                                 const oldName = me.deviceName;
@@ -1106,26 +1107,36 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSOptions')) {
                             }
                             load(sent, done);
                         }, () => done(false));
+                    };
+                    if (current.creating) {
+                        const base = `/nodes/${encodeURIComponent(me.nodename)}`;
+                        request('GET', {}, function (basic) {
+                            if (basic.conflict || basic.devices.length || !['standalone', 'netserver'].includes(basic.mode)) {
+                                Ext.Msg.alert(gettext('Configuration'), gettext('The configuration changed. Reload the settings before creating a UPS.'));
+                                done(false);
+                                return;
+                            }
+                            request('PUT', {
+                                group: 'device_setup', create: 1, digest: basic.ups_digest,
+                                nut_digest: basic.nut_digest, values: JSON.stringify(values),
+                            }, function () {
+                                me.deviceName = values.new_name;
+                                if (me.onCreated) { me.onCreated(me.deviceName); }
+                                createdSnapshot = sent;
+                                load(sent, done);
+                            }, () => done(false));
+                        }, () => done(false), `${base}/pve-mods-ups-basic`);
+                    } else { stageValues(); }
                 },
             });
             Ext.apply(me, {
                 items: [form],
-                hasDraft: () => form.getForm().isDirty(),
+                hasDraft: () => form.getForm().isDirty() || !!createdSnapshot,
                 isBusy: () => busy,
                 flush: callback => auto.flush(callback),
                 loadSettings: load,
                 buttons: [
                     ...(me.group === 'device_setup' ? [{
-                        text: gettext('Add UPS'),
-                        handler: function () {
-                            if (busy) { return; }
-                            if (form.getForm().isDirty()) {
-                                Ext.Msg.alert(gettext('Unsaved changes'), gettext('Stage your device changes before adding a UPS.'));
-                                return;
-                            }
-                            me.addUPS();
-                        },
-                    }, {
                         text: gettext('Scan USB'),
                         handler: function () {
                             if (busy) { return; }
@@ -1133,13 +1144,16 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSOptions')) {
                                 Ext.Msg.alert(gettext('Unsaved changes'), gettext('Stage your device changes before scanning.'));
                                 return;
                             }
-                            me.scanUSB(me.deviceName ? function (result, warnings) {
+                            me.scanUSB(function (result, warnings) {
                                 const keys = ['driver', 'port', 'desc', 'vendorid', 'productid', 'serial', 'vendor', 'product'];
                                 fields.filter(field => keys.includes(field.name) && result[field.name])
                                     .forEach(field => field.setValue(result[field.name]));
+                                if (!me.deviceName && !fields.find(field => field.name === 'new_name').getValue()) {
+                                    fields.find(field => field.name === 'new_name').setValue(result.name);
+                                }
                                 const message = gettext('USB settings filled. Valid changes are staged automatically.');
                                 status.setValue(Ext.htmlEncode([message, ...warnings].join(' ')));
-                            } : undefined);
+                            });
                         },
                     }] : []),
                     ...(me.group === 'server' ? [{
@@ -1709,20 +1723,19 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSConfig')) {
                         () => load(sent, done), () => done(false));
                 },
             });
-            const action = function (name, confirm) {
-                request('POST', { action: name, confirm: confirm ? 1 : 0 }, function (upid) {
-                    Ext.create('Proxmox.window.TaskProgress', {
-                        upid: upid,
-                        taskDone: function () {
-                            if (!me.destroyed) {
-                                if (editor.isDirty()) {
-                                    Ext.Msg.alert(gettext('Unsaved changes'), gettext('The task finished while you were editing. Copy your changes before reloading if staging fails.'));
-                                } else {
-                                    load();
-                                }
+            const action = function (name, confirm, versionParams = {}) {
+                request('POST', { action: name, confirm: confirm ? 1 : 0, ...versionParams }, function (upid) {
+                    const taskDone = function () {
+                        if (!me.destroyed) {
+                            if (editor.isDirty()) {
+                                Ext.Msg.alert(gettext('Unsaved changes'), gettext('The task finished while you were editing. Copy your changes before reloading if staging fails.'));
+                            } else {
+                                load();
                             }
-                        },
-                    }).show();
+                        }
+                    };
+                    if (name === 'apply') { pveModsUPSApplyViewer(upid, taskDone); }
+                    else { Ext.create('Proxmox.window.TaskProgress', { upid: upid, taskDone: taskDone }).show(); }
                 });
             };
             const confirmAction = function (name, warning) {
@@ -1732,9 +1745,14 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSConfig')) {
                 }
                 const proceed = function () {
                     if (busy || editor.isDirty()) { return; }
-                    Ext.Msg.confirm(gettext('Confirm'), warning, function (answer) {
-                        if (answer === 'yes' && !busy && !editor.isDirty()) { action(name, true); }
-                    });
+                    if (name === 'apply') {
+                        pveModsUPSConfirmApply(me, warning, () => !busy && !editor.isDirty(),
+                            value => { busy = value; me.setLoading(value); }, params => action(name, true, params));
+                    } else {
+                        Ext.Msg.confirm(gettext('Confirm'), warning, function (answer) {
+                            if (answer === 'yes' && !busy && !editor.isDirty()) { action(name, true); }
+                        });
+                    }
                 };
                 if (name === 'apply' && editor.isDirty()) { auto.flush(proceed); } else { proceed(); }
             };

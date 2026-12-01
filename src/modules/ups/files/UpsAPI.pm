@@ -194,8 +194,10 @@ sub register {
         parameters => { additionalProperties => 0, properties => { node => get_standard_option('pve-node') } },
         returns => { type => 'object', properties => {
             client => { type => 'string' }, server => { type => 'string' },
+            tested => { type => 'boolean' }, digest => { type => 'string' },
+            errors => { type => 'array', items => { type => 'string' } },
         } },
-        code => sub { return $pve_mods_nut_manager->()->version_info(); },
+        code => sub { return $pve_mods_nut_manager->()->version_check(); },
     });
 
     $class->register_method({
@@ -240,6 +242,9 @@ sub register {
                 node => get_standard_option('pve-node'),
                 action => { type => 'string', enum => [qw(apply discard recover)], description => 'Configuration action.' },
                 confirm => { type => 'boolean', optional => 1, description => 'Confirm service interruption and shutdown risk.' },
+                version_ack => { type => 'boolean', optional => 1, description => 'Confirm use of untested or unavailable NUT versions.' },
+                version_digest => { type => 'string', pattern => '[a-f0-9]{64}', optional => 1 },
+                version_unknown => { type => 'boolean', optional => 1, description => 'Confirm that the version check was unavailable.' },
             },
         },
         returns => { type => 'string' },
@@ -257,7 +262,7 @@ sub register {
                 } elsif ($param->{action} eq 'recover') {
                     $manager->recover();
                 } else {
-                    $manager->apply($param->{confirm});
+                    $manager->apply(@{$param}{qw(confirm version_ack version_digest version_unknown)});
                 }
             });
         },
@@ -381,11 +386,13 @@ sub register {
             name => { type => 'string', maxLength => 64, optional => 1 },
             digest => { type => 'string', pattern => '[a-f0-9]{64}' },
             values => { type => 'string', maxLength => 32768, sensitive => 1 },
+            create => { type => 'boolean', optional => 1 },
+            nut_digest => { type => 'string', pattern => '[a-f0-9]{64}', optional => 1 },
         } },
         returns => { type => 'null' },
         code => sub {
             my ($param) = @_;
-            $pve_mods_nut_manager->()->stage_options(@{$param}{qw(group name digest values)});
+            $pve_mods_nut_manager->()->stage_options(@{$param}{qw(group name digest values create nut_digest)});
             return undef;
         },
     });

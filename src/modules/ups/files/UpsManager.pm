@@ -202,23 +202,49 @@ sub basic_config {
     });
 }
 
+my @version_tools = (['client', 'upsc', '/usr/bin/upsc'], ['server', 'upsd', '/usr/sbin/upsd']);
+
+sub _tool_version {
+    my ($tool) = @_;
+    my @lines;
+    my $length = 0;
+    my $collect = sub {
+        $length += length($_[0]);
+        die "NUT version output is too large\n" if $length > 4096;
+        push @lines, $_[0];
+    };
+    PVE::Tools::run_command([$tool->[2], '-V'], timeout => 5, outfunc => $collect, errfunc => $collect);
+    my $version = join(' ', grep { /\S/ } @lines);
+    die "No version returned by NUT $tool->[0]\n" unless length $version;
+    return $version;
+}
+
 sub version_info {
     my ($self) = @_;
     my %versions;
-    for my $tool (['client', '/usr/bin/upsc'], ['server', '/usr/sbin/upsd']) {
-        my @lines;
-        my $length = 0;
-        my $collect = sub {
-            $length += length($_[0]);
-            die "NUT version output is too large\n" if $length > 4096;
-            push @lines, $_[0];
-        };
-        PVE::Tools::run_command([$tool->[1], '-V'], timeout => 5, outfunc => $collect, errfunc => $collect);
-        my $version = join(' ', grep { /\S/ } @lines);
-        die "No version returned by NUT $tool->[0]\n" unless length $version;
-        $versions{$tool->[0]} = $version;
-    }
+    $versions{$_->[0]} = _tool_version($_) for @version_tools;
     return \%versions;
+}
+
+sub version_check {
+    my ($self) = @_;
+    my %versions;
+    my @errors;
+    my $tested = 1;
+    for my $tool (@version_tools) {
+        my $version;
+        my $ok = eval { $version = _tool_version($tool); 1 };
+        if (!$ok) {
+            my $error = $@ || "Unknown version query error\n";
+            $error =~ s/\s+\z//;
+            push @errors, "$tool->[0]: $error";
+            $version = '';
+        }
+        $versions{$tool->[0]} = $version;
+        $tested = 0 unless $version =~ /\ANetwork UPS Tools \Q$tool->[1]\E 2\.8\.4(?: release)?\z/;
+    }
+    my $snapshot = { %versions, errors => \@errors };
+    return { %$snapshot, tested => $tested, digest => sha256_hex(JSON::PP->new->canonical->utf8->encode($snapshot)) };
 }
 
 sub stage_basic {
@@ -291,6 +317,15 @@ sub stage_basic {
     });
 }
 
+sub _require_local_mode {
+    my ($nut) = @_;
+    my @modes = $nut =~ /^[ \t]*MODE[ \t]*=[ \t]*(?:"(none|standalone|netserver|netclient)"|'(none|standalone|netserver|netclient)'|(none|standalone|netserver|netclient))[ \t]*(?:#.*)?$/gm;
+    @modes = grep { defined } @modes;
+    die "Stage standalone or server mode before adding a local UPS\n"
+        unless @modes == 1 && (() = $nut =~ /^\s*MODE\b/gm) == 1
+            && $modes[0] =~ /\A(?:standalone|netserver)\z/;
+}
+
 sub stage_device {
     my ($self, $name, $driver, $port, $nut_digest, $ups_digest, $vendorid, $productid, $serial, $desc, $vendor, $product) = @_;
     die "Invalid UPS name\n" unless defined($name) && $name =~ /\A[A-Za-z0-9._-]{1,64}\z/;
@@ -316,14 +351,10 @@ sub stage_device {
         die "Configuration changed; reload it before saving\n"
             unless defined($nut_digest) && defined($ups_digest)
                 && sha256_hex($old{'nut.conf'}) eq $nut_digest && sha256_hex($old{'ups.conf'}) eq $ups_digest;
-        my @modes = $old{'nut.conf'} =~ /^[ \t]*MODE[ \t]*=[ \t]*(?:"(none|standalone|netserver|netclient)"|'(none|standalone|netserver|netclient)'|(none|standalone|netserver|netclient))[ \t]*(?:#.*)?$/gm;
-        @modes = grep { defined } @modes;
-        die "Stage standalone or server mode before adding a local UPS\n"
-            unless @modes == 1 && (() = $old{'nut.conf'} =~ /^\s*MODE\b/gm) == 1
-                && $modes[0] =~ /\A(?:standalone|netserver)\z/;
+        _require_local_mode($old{'nut.conf'});
         require PVE::PVEMods::UPS::Config;
         my $devices = PVE::PVEMods::UPS::Config::parse_ups_conf($old{'ups.conf'});
-        die "UPS name already exists; choose another name\n" if grep { $_->{name} eq $name } @$devices;
+        die "Only one local UPS is supported; resolve existing UPS entries in advanced configuration\n" if @$devices;
         my $new = $old{'ups.conf'};
         $new .= "\n" if length($new) && $new !~ /\n\z/;
         $new .= "\n[$name]\n    driver = $driver\n    port = $port\n";
@@ -590,8 +621,9 @@ sub option_config {
 }
 
 sub stage_options {
-    my ($self, $group, $name, $digest, $encoded) = @_;
+    my ($self, $group, $name, $digest, $encoded, $create, $nut_digest) = @_;
     my $spec = $option_groups{$group} // die "Unsupported NUT settings group\n";
+    die "Invalid UPS creation request\n" if $create && ($group ne 'device_setup' || defined($name));
     die "Invalid settings data\n" if !defined($encoded) || ref($encoded) || length($encoded) > 32768;
     my $values = eval { JSON::PP->new->decode($encoded) };
     die "Invalid settings data\n" if $@ || ref($values) ne 'HASH';
@@ -660,6 +692,25 @@ sub stage_options {
             if $entry && sha256_hex($live) ne $entry->{base};
         my $old = $entry ? $entry->{content} : $live;
         die "Configuration changed; reload it before saving\n" unless defined($digest) && sha256_hex($old) eq $digest;
+        my $original = $old;
+        if ($create) {
+            die "Invalid UPS creation request\n" unless defined($new_name);
+            require PVE::PVEMods::UPS::Config;
+            my $devices = PVE::PVEMods::UPS::Config::parse_ups_conf($old);
+            die "Only one local UPS is supported; resolve existing UPS entries in advanced configuration\n" if @$devices;
+            my ($nut_live) = _read($self->_filename('nut.conf'));
+            my $nut_entry = $pending->{files}{'nut.conf'};
+            die "NUT configuration changed on disk; discard staged changes and reload\n"
+                if $nut_entry && sha256_hex($nut_live) ne $nut_entry->{base};
+            my $nut = $nut_entry ? $nut_entry->{content} : $nut_live;
+            die "Configuration changed; reload it before saving\n"
+                unless defined($nut_digest) && sha256_hex($nut) eq $nut_digest;
+            _require_local_mode($nut);
+            die "UPS driver and port are required\n" unless exists($values->{driver}) && exists($values->{port});
+            $name = $new_name;
+            $old .= "\n" if length($old) && $old !~ /\n\z/;
+            $old .= "\n[$name]\n    driver = $values->{driver}\n    port = $values->{port}\n";
+        }
         my ($parsed, $lines, $indices) = _option_lines($group, $old, $name);
         my $current = _option_values($parsed, $lines, $indices);
         if ($group eq 'device_setup') {
@@ -793,10 +844,14 @@ sub stage_options {
             }
         }
         my $new = join("\n", @$lines);
-        if ($new ne $old) {
+        if ($new ne $original) {
             if ($spec->{file} eq 'ups.conf') {
                 require PVE::PVEMods::UPS::Config;
                 PVE::PVEMods::UPS::Config::parse_ups_conf($new);
+                if ($create) {
+                    die "Configuration is too large\n" if length($new) > 1024 * 1024;
+                    _validate({ files => { 'ups.conf' => { content => $new } } });
+                }
             }
             $pending->{files}{$spec->{file}} = { base => $entry ? $entry->{base} : sha256_hex($live), content => $new };
             if (defined($monitor_new) && $monitor_new ne ($monitor_entry ? $monitor_entry->{content} : $monitor_live)) {
@@ -1100,12 +1155,13 @@ sub _services {
     my ($self) = @_;
     return $self->{services}->() if $self->{services};
 
+    print STDOUT "Checking NUT driver target state...\n";
     my $state = '';
     PVE::Tools::run_command(
         ['/usr/bin/systemctl', 'show', '--property=ActiveState', '--value', 'nut-driver.target'],
         timeout => 25,
         outfunc => sub { $state .= $_[0] },
-        errfunc => sub { },
+        errfunc => sub { print STDERR "$_[0]\n"; },
     );
     if ($state eq 'active') {
         my $active_enumerators = '';
@@ -1115,27 +1171,35 @@ sub _services {
              'nut-driver-enumerator-daemon-activator.path', 'nut-driver-enumerator-daemon-activator.service'],
             timeout => 25,
             outfunc => sub { $active_enumerators .= "$_[0]\n" },
-            errfunc => sub { },
+            errfunc => sub { print STDERR "$_[0]\n"; },
         );
         my $daemon_mode = $active_enumerators =~ /^nut-driver-enumerator-daemon(?:\.service|-activator\.(?:path|service))\s/m;
+        print STDOUT $daemon_mode
+            ? "Restarting the NUT driver enumerator daemon...\n"
+            : "Starting NUT driver enumeration...\n";
         PVE::Tools::run_command(
             $daemon_mode
                 ? ['/usr/bin/systemctl', 'restart', 'nut-driver-enumerator-daemon.service']
                 : ['/usr/bin/systemctl', 'start', 'nut-driver-enumerator.service'],
             timeout => 25,
-            outfunc => sub { },
-            errfunc => sub { },
+            outfunc => sub { print STDOUT "$_[0]\n"; },
+            errfunc => sub { print STDERR "$_[0]\n"; },
         );
+        print STDOUT "NUT driver enumeration request completed.\n";
     } elsif ($state ne 'inactive' && $state ne 'failed') {
         die "Cannot determine NUT driver target state\n";
+    } else {
+        print STDOUT "NUT driver target is $state; skipping driver enumeration.\n";
     }
     for my $service (qw(nut-server.service nut-monitor.service)) {
+        print STDOUT "Requesting restart of $service if it is active...\n";
         PVE::Tools::run_command(
             ['/usr/bin/systemctl', 'try-restart', $service],
             timeout => 25,
-            outfunc => sub { },
-            errfunc => sub { },
+            outfunc => sub { print STDOUT "$_[0]\n"; },
+            errfunc => sub { print STDERR "$_[0]\n"; },
         );
+        print STDOUT "Restart request for $service completed; inactive services are not started.\n";
     }
 }
 
@@ -1300,13 +1364,19 @@ sub _validate {
 }
 
 sub apply {
-    my ($self, $acknowledge) = @_;
+    my ($self, $acknowledge, $version_ack, $version_digest, $version_unknown) = @_;
     die "Applying NUT changes requires explicit confirmation\n" unless $acknowledge;
+    my $version = $self->version_check();
+    die "NUT version is untested or unavailable; confirm the version warning before applying\n"
+        unless $version->{tested} || ($version_ack && ($version_unknown
+            || (defined($version_digest) && $version_digest eq $version->{digest})));
     return $self->_locked(sub {
         $self->_check_recovery();
         my $pending = $self->_pending();
         my @names = sort keys %{$pending->{files}};
         die "No staged NUT configuration changes\n" unless @names;
+        print STDOUT "Untested or unavailable NUT version warning acknowledged.\n" unless $version->{tested};
+        print STDOUT "Checking staged NUT configuration...\n";
         _validate($pending);
 
         my $journal = { files => {} };
@@ -1332,13 +1402,16 @@ sub apply {
                 my $entry = $pending->{files}{$name};
                 my ($current) = _read($self->_filename($name));
                 die "NUT configuration changed during apply\n" if sha256_hex($current) ne $entry->{base};
+                print STDOUT "Applying $name...\n";
                 _atomic($self->_filename($name), $entry->{content}, $journal->{files}{$name}{metadata});
             }
+            print STDOUT "Updating NUT services...\n";
             $self->_services();
             1;
         };
         my $error = $@;
         if (!$ok) {
+            print STDOUT "Apply failed; restoring the previous configuration and updating NUT services...\n";
             my $restored = eval { $self->_restore($journal); $self->_services(); 1 };
             my $restore_error = $@;
             if ($restored) {
@@ -1350,6 +1423,7 @@ sub apply {
 
         unlink($recovery) or die "NUT applied but recovery data could not be removed: $!\n";
         unlink("$self->{state_dir}/pending.json") or die "NUT applied but staged data could not be removed: $!\n";
+        print STDOUT "NUT configuration applied successfully. Service update requests completed.\n";
         return 1;
     });
 }
