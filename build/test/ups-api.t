@@ -46,14 +46,15 @@ my $entries = $index->{code}->({ node => 'pve' });
 is_deeply([map { $_->{name} } grep { $_->{name} =~ /^pve-mods-ups/ } @$entries], [
     qw(pve-mods-ups pve-mods-ups-basic pve-mods-ups-devices pve-mods-ups-scan pve-mods-ups-version
        pve-mods-ups-options pve-mods-ups-monitors pve-mods-ups-users pve-mods-ups-services
-       pve-mods-ups-config pve-mods-ups-credential),
+       pve-mods-ups-pending pve-mods-ups-config pve-mods-ups-credential),
 ], 'node index advertises the same UPS paths');
 for my $request (['GET', '/pve-mods-ups-setup'], ['POST', '/pve-mods-ups-setup'],
                  ['POST', '/pve-mods-ups-policy']) {
     my ($route_class) = PVE::UPS::RouteTest->find_handler(@$request, {});
     ok(!$route_class, "$request->[0] $request->[1] is not registered");
 }
-for my $request (['GET', '/pve-mods-ups-config'], ['PUT', '/pve-mods-ups-config'],
+for my $request (['GET', '/pve-mods-ups-pending'],
+                 ['GET', '/pve-mods-ups-config'], ['PUT', '/pve-mods-ups-config'],
                  ['GET', '/pve-mods-ups-basic'], ['PUT', '/pve-mods-ups-basic'], ['GET', '/pve-mods-ups-version'],
                  ['POST', '/pve-mods-ups-devices'], ['POST', '/pve-mods-ups-scan'],
                  ['GET', '/pve-mods-ups-options'], ['PUT', '/pve-mods-ups-options'],
@@ -100,7 +101,8 @@ for my $method ($read_options, $options) {
 {
     no warnings qw(redefine once);
     local *PVE::RPCEnvironment::get = sub { bless {}, 'PVE::UPS::TestRPC' };
-    for my $request (['GET', '/pve-mods-ups-config'], ['PUT', '/pve-mods-ups-config'],
+    for my $request (['GET', '/pve-mods-ups-pending'],
+                     ['GET', '/pve-mods-ups-config'], ['PUT', '/pve-mods-ups-config'],
                      ['GET', '/pve-mods-ups-basic'], ['PUT', '/pve-mods-ups-basic'], ['GET', '/pve-mods-ups-version'],
                      ['POST', '/pve-mods-ups-devices'], ['POST', '/pve-mods-ups-scan'],
                      ['GET', '/pve-mods-ups-options'], ['PUT', '/pve-mods-ups-options'],
@@ -129,8 +131,8 @@ for my $method ($read_options, $options) {
 {
     package PVE::UPS::TestManager;
     our $action;
+    sub staged_status { return { staged => 1 }; }
     sub discard { $action = 'discard'; }
-    sub recover { $action = 'recover'; }
     sub apply { $action = 'apply'; }
     sub service_action { $action = 'service'; }
 }
@@ -139,11 +141,19 @@ for my $method ($read_options, $options) {
     local $INC{'PVE/PVEMods/UPS/Manager.pm'} = __FILE__;
     local *PVE::RPCEnvironment::get = sub { bless {}, 'PVE::UPS::RootRPC' };
     local *PVE::PVEMods::UPS::Manager::new = sub { bless {}, 'PVE::UPS::TestManager' };
+    my (undef, $pending) = PVE::UPS::RouteTest->find_handler('GET', '/pve-mods-ups-pending', {});
+    is_deeply($pending->{code}->({}), { staged => 1 }, 'pending endpoint returns the staged configuration status');
     my (undef, $action) = PVE::UPS::RouteTest->find_handler('POST', '/pve-mods-ups-config', {});
-    for my $name (qw(apply recover)) {
-        ok(!eval { $action->{code}->({ action => $name }); 1 }, "$name requires confirmation before spawning a task");
+    ok(!eval { $action->{code}->({ action => 'apply' }); 1 },
+        'apply requires confirmation before spawning a task');
+    for my $name (qw(recover invalid)) {
+        local $PVE::UPS::RootRPC::worker;
+        ok(!eval { $action->{code}->({ action => $name, confirm => 1 }); 1 },
+            "$name is rejected as an unsupported configuration action");
+        like($@, qr/Unsupported UPS configuration action/, 'unsupported action fails explicitly');
+        ok(!defined($PVE::UPS::RootRPC::worker), 'unsupported action does not spawn a task');
     }
-    for my $name (qw(discard apply recover)) {
+    for my $name (qw(discard apply)) {
         is($action->{code}->({ action => $name, confirm => 1 }), 'UPID:test', "$name returns a task identifier");
         $PVE::UPS::RootRPC::worker->();
         is($PVE::UPS::TestManager::action, $name, "$name runs in the task");

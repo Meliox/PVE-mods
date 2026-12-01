@@ -25,7 +25,7 @@ prove "$ROOT/build/test/ups-config.t" "$ROOT/build/test/ups-edit.t" "$ROOT/build
 
 mkdir -p "$WORK/configure.d" "$WORK/conf.d"
 cp "$ROOT/src/modules/ups/ups.configure.sh" "$WORK/configure.d/ups.sh"
-for mod in node_info nag_screen oidc_console_access guest_info node_search; do
+for mod in node_info nag_screen oidc_console_access guest_summary node_search; do
     printf '%s_defaults() { :; }\n%s_load_conf() { :; }\n' "$mod" "$mod" > "$WORK/configure.d/$mod.sh"
 done
 export PVE_MODs_CONFIGURE_D="$WORK/configure.d"
@@ -41,15 +41,18 @@ REVERT_PATCHES="$WORK/revert.sh"
 printf '#!/bin/bash\nprintf "apply:%%s\\n" "$1" >> "%s"\n' "$WORK/actions" > "$APPLY_PATCHES"
 printf '#!/bin/bash\nprintf "revert:%%s\\n" "$1" >> "%s"\n' "$WORK/actions" > "$REVERT_PATCHES"
 chmod +x "$APPLY_PATCHES" "$REVERT_PATCHES"
-MOD_NODE_INFO=1; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=0; MOD_GUEST_INFO=0
+MOD_NODE_INFO=1; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=0; MOD_GUEST_SUMMARY=0
 MOD_NODE_SEARCH=1; MOD_UPS=0; PVE_TRIGGER_ENABLED=0
 write_main_conf
-main <<< 7 > "$WORK/menu-enable"
-_load_main_conf
-[[ "$MOD_UPS/$MOD_NODE_INFO/$MOD_NODE_SEARCH" == "1/1/1" ]]
-main <<< 7 > "$WORK/menu-disable"
-_load_main_conf
-[[ "$MOD_UPS/$MOD_NODE_INFO/$MOD_NODE_SEARCH" == "0/1/1" ]]
+(
+    dpkg-query() { printf installed; }
+    main <<< 7 > "$WORK/menu-enable"
+    _load_main_conf
+    [[ "$MOD_UPS/$MOD_NODE_INFO/$MOD_NODE_SEARCH" == "1/1/1" ]]
+    main <<< 7 > "$WORK/menu-disable"
+    _load_main_conf
+    [[ "$MOD_UPS/$MOD_NODE_INFO/$MOD_NODE_SEARCH" == "0/1/1" ]]
+)
 printf 'apply:ups\nrevert:ups\n' > "$WORK/expected-actions"
 cmp "$WORK/actions" "$WORK/expected-actions"
 
@@ -58,13 +61,13 @@ cmp "$WORK/actions" "$WORK/expected-actions"
     apt-get() { printf '%s\n' "$*" >> "$WORK/apt-actions"; return 1; }
     MOD_UPS=0
     cp "$CONF_FILE" "$WORK/config-before-install"
-    if main <<< $'7\nn' > "$WORK/menu-decline"; then
+    if (main <<< $'7\nn' > "$WORK/menu-decline"); then
         echo 'Enabling UPS unexpectedly succeeded without NUT' >&2
         exit 1
     fi
     cmp "$CONF_FILE" "$WORK/config-before-install"
     [[ ! -e "$WORK/apt-actions" ]]
-    if main <<< $'7\ny' > "$WORK/menu-install-failure"; then
+    if (main <<< $'7\ny' > "$WORK/menu-install-failure"); then
         echo 'Enabling UPS unexpectedly succeeded after an installation failure' >&2
         exit 1
     fi
