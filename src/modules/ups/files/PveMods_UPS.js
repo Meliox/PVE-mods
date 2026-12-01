@@ -2,6 +2,7 @@ var pveModsUPSAutoStage = function (owner, fields, options) {
     let timer;
     let running = false;
     let suspended = false;
+    let paused = false;
     let waiting;
     let passwordPending = false;
     const snapshot = () => fields.map(field => field.getValue());
@@ -9,7 +10,7 @@ var pveModsUPSAutoStage = function (owner, fields, options) {
     const schedule = function () {
         clearTimeout(timer);
         timer = undefined;
-        if (!suspended && !owner.destroyed && dirty() && options.ready() && !passwordPending) {
+        if (!suspended && !paused && !owner.destroyed && dirty() && options.ready() && !passwordPending) {
             timer = setTimeout(run, 800);
         }
     };
@@ -31,7 +32,7 @@ var pveModsUPSAutoStage = function (owner, fields, options) {
     const run = function () {
         clearTimeout(timer);
         timer = undefined;
-        if (running || owner.destroyed) { return; }
+        if (running || paused || owner.destroyed) { return; }
         if (!dirty()) {
             if (waiting) { const callback = waiting; waiting = undefined; callback(); }
             return;
@@ -74,6 +75,8 @@ var pveModsUPSAutoStage = function (owner, fields, options) {
         },
         flush: function (callback) { waiting = callback; run(); },
         cancel: function () { clearTimeout(timer); timer = undefined; waiting = undefined; passwordPending = false; },
+        pause: function () { paused = true; clearTimeout(timer); timer = undefined; },
+        resume: function () { paused = false; schedule(); },
         isBusy: () => running,
     };
 };
@@ -586,7 +589,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSBasic')) {
                     updateMode();
                     device.resetOriginalValue();
                     const message = data.conflict
-                        ? gettext('Configuration changed on disk. Discard staged changes in advanced configuration.')
+                        ? gettext('Configuration changed on disk. Open Advanced and close it to discard staged changes.')
                         : data.devices.length > 1
                             ? gettext('Only one local UPS is supported. Resolve existing UPS entries in Advanced before editing the device.')
                             : !selected && ['standalone', 'netserver'].includes(data.mode)
@@ -724,7 +727,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSBasic')) {
                             if (busy && !active?.hasDraft()) { return; }
                             const proceed = function () {
                                 if (!activeClean()) { return; }
-                                pveModsUPSConfirmApply(me, gettext('Apply all staged NUT files? This can interrupt monitoring or cause an immediate node shutdown.'),
+                                pveModsUPSConfirmApply(me, gettext('Apply all staged NUT files? This can interrupt monitoring or cause an immediate node shutdown. Changes are not rolled back if Apply fails.'),
                                 activeClean, value => { busy = value; me.setLoading(value); }, function (versionParams) {
                                     request('POST', 'pve-mods-ups-config', { action: 'apply', confirm: 1, ...versionParams }, function (upid) {
                                         pveModsUPSApplyViewer(upid, function () {
@@ -740,8 +743,20 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSBasic')) {
                         text: gettext('Advanced'),
                         handler: function () {
                             if (!activeClean()) { return; }
-                            me.close();
-                            Ext.create('PVE.node.PVEModsUPSConfig', { nodename: me.nodename }).show();
+                            const advanced = Ext.create('PVE.node.PVEModsUPSConfig', { nodename: me.nodename });
+                            advanced.on('destroy', function () {
+                                if (me.destroyed || !activeClean()) { return; }
+                                const active = tabs.getActiveTab();
+                                load(undefined, function (selected) {
+                                    if (me.destroyed || tabs.getActiveTab() !== active || !activeClean()) { return; }
+                                    if (active !== common) {
+                                        if (active.localOnly) { active.deviceName = selected?.name; }
+                                        active.loadSettings();
+                                    }
+                                });
+                                services.loadSettings();
+                            });
+                            advanced.show();
                         },
                     },
                     { text: gettext('Close'), handler: function () { me.close(); } },
@@ -1078,7 +1093,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSOptions')) {
                     const preserveDraft = sent && form.getForm().isDirty();
                     fields.forEach(field => field.setDisabled(!!data.conflict && !preserveDraft));
                     status.setValue(Ext.htmlEncode(data.conflict
-                        ? gettext('Configuration changed on disk. Discard staged changes in Advanced.')
+                        ? gettext('Configuration changed on disk. Open Advanced and close it to discard staged changes.')
                         : ''));
                     if (done) { done(!data.conflict); }
                 }, () => { if (done) { done(false); } });
@@ -1296,7 +1311,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSUsers')) {
                         return;
                     } else { setUser(user); }
                     status.setValue(Ext.htmlEncode(data.conflict
-                        ? gettext('Configuration changed on disk. Discard staged changes in Advanced.')
+                        ? gettext('Configuration changed on disk. Open Advanced and close it to discard staged changes.')
                         : ''));
                     if (done) { done(!data.conflict); }
                 }, () => { if (done) { done(false); } });
@@ -1471,7 +1486,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSMonitors')) {
                     const preserveDraft = sent && form.getForm().isDirty();
                     fields.forEach(field => field.setDisabled(!!data.conflict && !preserveDraft));
                     status.setValue(Ext.htmlEncode(data.conflict
-                        ? gettext('Configuration changed on disk. Discard staged changes in Advanced.')
+                        ? gettext('Configuration changed on disk. Open Advanced and close it to discard staged changes.')
                         : ''));
                     if (done) { done(!data.conflict); }
                 }, () => { if (done) { done(false); } });
@@ -1667,14 +1682,14 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSConfig')) {
             const showError = response => {
                 Ext.Msg.alert(gettext('Error'), response.htmlStatus || Ext.htmlEncode(response.message || gettext('Request failed')));
             };
-            const request = function (method, params, success, failure) {
+            const request = function (method, params, success, failure, requestUrl = url) {
                 if (busy) {
                     return;
                 }
                 busy = true;
                 me.setLoading(true);
                 Proxmox.Utils.API2Request({
-                    url: url,
+                    url: requestUrl,
                     method: method,
                     params: params,
                     success: function (response) {
@@ -1708,7 +1723,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSConfig')) {
                     else { auto.suspend(function () { editor.setValue(data.text); editor.resetOriginalValue(); }); }
                     editor.setDisabled(!!data.conflict && !(sent && editor.isDirty()));
                     status.setValue(Ext.htmlEncode(data.conflict
-                        ? gettext('Configuration changed on disk. Discard staged changes and reload.')
+                        ? gettext('Configuration changed on disk. Close Advanced to discard staged changes.')
                         : ''));
                     if (done) { done(!data.conflict); }
                 }, () => { if (done) { done(false); } });
@@ -1723,8 +1738,8 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSConfig')) {
                         () => load(sent, done), () => done(false));
                 },
             });
-            const action = function (name, confirm, versionParams = {}) {
-                request('POST', { action: name, confirm: confirm ? 1 : 0, ...versionParams }, function (upid) {
+            const apply = function (versionParams) {
+                request('POST', { action: 'apply', confirm: 1, ...versionParams }, function (upid) {
                     const taskDone = function () {
                         if (!me.destroyed) {
                             if (editor.isDirty()) {
@@ -1734,27 +1749,70 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSConfig')) {
                             }
                         }
                     };
-                    if (name === 'apply') { pveModsUPSApplyViewer(upid, taskDone); }
-                    else { Ext.create('Proxmox.window.TaskProgress', { upid: upid, taskDone: taskDone }).show(); }
+                    pveModsUPSApplyViewer(upid, taskDone);
                 });
             };
-            const confirmAction = function (name, warning) {
-                if (name !== 'apply' && editor.isDirty()) {
-                    Ext.Msg.alert(gettext('Unsaved changes'), gettext('Stage your text changes before continuing.'));
-                    return;
-                }
+            const confirmApply = function (warning) {
                 const proceed = function () {
                     if (busy || editor.isDirty()) { return; }
-                    if (name === 'apply') {
-                        pveModsUPSConfirmApply(me, warning, () => !busy && !editor.isDirty(),
-                            value => { busy = value; me.setLoading(value); }, params => action(name, true, params));
-                    } else {
-                        Ext.Msg.confirm(gettext('Confirm'), warning, function (answer) {
-                            if (answer === 'yes' && !busy && !editor.isDirty()) { action(name, true); }
-                        });
-                    }
+                    pveModsUPSConfirmApply(me, warning, () => !busy && !editor.isDirty(),
+                        value => { busy = value; me.setLoading(value); }, apply);
                 };
-                if (name === 'apply' && editor.isDirty()) { auto.flush(proceed); } else { proceed(); }
+                if (editor.isDirty()) { auto.flush(proceed); } else { proceed(); }
+            };
+            const discardAndClose = function () {
+                auto.pause();
+                const close = function () {
+                    auto.cancel();
+                    allowClose = true;
+                    me.close();
+                };
+                const confirm = function (warning, accept) {
+                    Ext.Msg.confirm(gettext('Confirm'), warning, function (answer) {
+                        if (answer !== 'yes' || me.destroyed || busy) {
+                            auto.resume();
+                            return;
+                        }
+                        accept();
+                    });
+                };
+                const discard = function () {
+                    const discardedText = editor.getValue();
+                    request('POST', { action: 'discard', confirm: 1 }, function (upid) {
+                        busy = true;
+                        me.setLoading(true);
+                        Ext.create('Proxmox.window.TaskProgress', {
+                            upid: upid,
+                            taskDone: function (success) {
+                                if (me.destroyed) { return; }
+                                busy = false;
+                                me.setLoading(false);
+                                if (!success || editor.getValue() !== discardedText) {
+                                    if (success) {
+                                        Ext.Msg.alert(gettext('Unsaved changes'), gettext('The task finished while you were editing. Copy your changes before reloading if staging fails.'));
+                                    }
+                                    auto.resume();
+                                    return;
+                                }
+                                close();
+                            },
+                        }).show();
+                    }, () => auto.resume());
+                };
+                request('GET', {}, function (data) {
+                    if (!data || ![true, false, 0, 1].includes(data.staged)) {
+                        showError({ message: gettext('Invalid staged changes response') });
+                        auto.resume();
+                        return;
+                    }
+                    if (data.staged) {
+                        confirm(gettext('Close Advanced and discard the current text draft and all staged NUT changes?'), discard);
+                    } else if (editor.isDirty()) {
+                        confirm(gettext('Close Advanced and discard the current text draft?'), close);
+                    } else {
+                        close();
+                    }
+                }, () => auto.resume(), `/nodes/${encodeURIComponent(me.nodename)}/pve-mods-ups-pending`);
             };
             Ext.apply(me, {
                 items: [{
@@ -1772,13 +1830,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSConfig')) {
                     {
                         text: gettext('Apply staged changes'),
                         handler: function () {
-                            confirmAction('apply', gettext('Applying NUT settings can interrupt UPS monitoring or cause an immediate node shutdown. Continue?'));
-                        },
-                    },
-                    {
-                        text: gettext('Discard'),
-                        handler: function () {
-                            confirmAction('discard', gettext('Discard all staged NUT changes?'));
+                            confirmApply(gettext('Applying NUT settings can interrupt UPS monitoring or cause an immediate node shutdown. Changes are not rolled back if Apply fails. Continue?'));
                         },
                     },
                     { text: gettext('Close'), handler: function () { me.close(); } },
@@ -1789,13 +1841,8 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPSConfig')) {
                         if (busy) {
                             return false;
                         }
-                        if (!allowClose && editor.isDirty()) {
-                            Ext.Msg.confirm(gettext('Unsaved changes'), gettext('Close without staging your text changes?'), function (answer) {
-                                if (answer === 'yes') {
-                                    allowClose = true;
-                                    me.close();
-                                }
-                            });
+                        if (!allowClose) {
+                            discardAndClose();
                             return false;
                         }
                         auto.cancel();

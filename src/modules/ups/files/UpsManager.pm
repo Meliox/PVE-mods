@@ -114,9 +114,17 @@ sub _pending {
     return _load_json("$self->{state_dir}/pending.json") // { files => {} };
 }
 
+sub staged_status {
+    my ($self) = @_;
+    return $self->_locked(sub {
+        return { staged => keys(%{$self->_pending()->{files}}) ? 1 : 0 };
+    });
+}
+
 sub _check_recovery {
     my ($self) = @_;
-    die "A previous UPS configuration apply was interrupted; restore it before continuing\n"
+    die "Legacy UPS recovery data exists at $self->{state_dir}/recovery.json. "
+        . "Review the NUT configuration and services manually, then securely archive or remove the recovery data before continuing\n"
         if -e "$self->{state_dir}/recovery.json" || -l "$self->{state_dir}/recovery.json";
 }
 
@@ -1215,26 +1223,6 @@ sub _assert_no_xattrs {
     die "Cannot safely replace $path: extended attributes or ACLs are present\n" if $has_attributes;
 }
 
-sub _restore {
-    my ($self, $journal) = @_;
-    for my $name (sort keys %{$journal->{files}}) {
-        my $entry = $journal->{files}{$name};
-        my $path = $self->_filename($name);
-        my ($current) = _read($path);
-        _assert_no_xattrs($path);
-        my $hash = sha256_hex($current);
-        die "Cannot restore $name: it was changed outside this operation\n"
-            unless $hash eq $entry->{before_hash} || $hash eq $entry->{after_hash};
-    }
-    for my $name (sort keys %{$journal->{files}}) {
-        my $entry = $journal->{files}{$name};
-        my $path = $self->_filename($name);
-        my ($current) = _read($path);
-        next if sha256_hex($current) eq $entry->{before_hash};
-        _atomic($path, $entry->{content}, $entry->{metadata});
-    }
-}
-
 sub _systemctl {
     my ($self, @args) = @_;
     return $self->{systemctl}->(@args) if $self->{systemctl};
@@ -1286,60 +1274,6 @@ sub service_action {
     });
 }
 
-sub _setup_restore_services {
-    my ($self, $setup) = @_;
-    my $units = $setup->{units};
-    for my $unit (qw(nut-monitor.service nut-server.service nut-driver.target)) {
-        $self->_systemctl('stop', $unit) if $units->{$unit}{active} ne 'active';
-    }
-    $self->_systemctl('stop', 'nut.target') if $units->{'nut.target'}{active} ne 'active';
-    # Re-enumeration removes driver units created by the failed configuration.
-    $self->_systemctl('start', 'nut-driver-enumerator.service');
-    $self->_systemctl('stop', 'nut-server.service') if $units->{'nut-server.service'}{active} ne 'active';
-    $self->_systemctl('stop', 'nut-driver.target') if $units->{'nut-driver.target'}{active} ne 'active';
-
-    for my $unit (qw(nut-monitor.service nut-server.service nut-driver-enumerator.service nut.target)) {
-        my $was = $units->{$unit}{enabled};
-        my $now = $self->_systemctl('show', '--property=UnitFileState', '--value', $unit);
-        $self->_systemctl('unmask', $unit) if $now eq 'masked' && $was ne 'masked';
-        $self->_systemctl('mask', $unit) if $now ne 'masked' && $was eq 'masked';
-        $self->_systemctl('disable', $unit) if $was eq 'disabled';
-        $self->_systemctl('enable', $unit) if $was eq 'enabled';
-    }
-}
-
-sub _restore_policy_service {
-    my ($self, $previous) = @_;
-    my $unit = 'nut-monitor.service';
-    $self->_systemctl('stop', $unit) if $previous->{active} ne 'active';
-    my $now = $self->_systemctl('show', '--property=UnitFileState', '--value', $unit);
-    $self->_systemctl('unmask', $unit) if $now eq 'masked' && $previous->{enabled} ne 'masked';
-    $self->_systemctl('mask', $unit) if $now ne 'masked' && $previous->{enabled} eq 'masked';
-    $self->_systemctl('enable', $unit) if $previous->{enabled} eq 'enabled';
-    $self->_systemctl('disable', $unit) if $previous->{enabled} eq 'disabled';
-    $self->_systemctl('start', $unit) if $previous->{active} eq 'active';
-}
-
-sub recover {
-    my ($self) = @_;
-    return $self->_locked(sub {
-        my $path = "$self->{state_dir}/recovery.json";
-        my $journal = _load_json($path) // die "No UPS recovery data exists\n";
-        $self->_restore($journal);
-        if ($journal->{setup}) {
-            $self->_setup_restore_services($journal->{setup});
-            my $guided = "$self->{state_dir}/guided.json";
-            unlink($guided) or die "Cannot remove guided setup state: $!\n" if -e $guided || -l $guided;
-        } elsif ($journal->{policy}) {
-            $self->_restore_policy_service($journal->{policy});
-        } else {
-            $self->_services();
-        }
-        unlink($path) or die "Cannot remove UPS recovery data: $!\n";
-        return 1;
-    });
-}
-
 sub _validate {
     my ($pending) = @_;
     if (my $entry = $pending->{files}{'ups.conf'}) {
@@ -1379,7 +1313,7 @@ sub apply {
         print STDOUT "Checking staged NUT configuration...\n";
         _validate($pending);
 
-        my $journal = { files => {} };
+        my %metadata;
         for my $name (@names) {
             my $entry = $pending->{files}{$name};
             my $path = $self->_filename($name);
@@ -1387,41 +1321,25 @@ sub apply {
             _assert_no_xattrs($path);
             die "NUT configuration changed on disk; discard staged changes and reload\n"
                 if sha256_hex($live) ne $entry->{base};
-            $journal->{files}{$name} = {
-                content => $live,
-                metadata => $metadata,
-                before_hash => sha256_hex($live),
-                after_hash => sha256_hex($entry->{content}),
-            };
+            $metadata{$name} = $metadata;
         }
 
-        my $recovery = "$self->{state_dir}/recovery.json";
-        _save_json($recovery, $journal);
         my $ok = eval {
             for my $name (@names) {
                 my $entry = $pending->{files}{$name};
                 my ($current) = _read($self->_filename($name));
                 die "NUT configuration changed during apply\n" if sha256_hex($current) ne $entry->{base};
                 print STDOUT "Applying $name...\n";
-                _atomic($self->_filename($name), $entry->{content}, $journal->{files}{$name}{metadata});
+                _atomic($self->_filename($name), $entry->{content}, $metadata{$name});
             }
             print STDOUT "Updating NUT services...\n";
             $self->_services();
             1;
         };
         my $error = $@;
-        if (!$ok) {
-            print STDOUT "Apply failed; restoring the previous configuration and updating NUT services...\n";
-            my $restored = eval { $self->_restore($journal); $self->_services(); 1 };
-            my $restore_error = $@;
-            if ($restored) {
-                unlink($recovery) or die "Apply failed and recovery data could not be removed: $!\n";
-                die "NUT apply failed; previous configuration was restored. $error";
-            }
-            die "NUT apply and automatic recovery failed; recovery data was retained. $error $restore_error";
-        }
+        die "NUT apply failed; changes may be partially applied and were not rolled back. "
+            . "Review the NUT files and services manually. $error" unless $ok;
 
-        unlink($recovery) or die "NUT applied but recovery data could not be removed: $!\n";
         unlink("$self->{state_dir}/pending.json") or die "NUT applied but staged data could not be removed: $!\n";
         print STDOUT "NUT configuration applied successfully. Service update requests completed.\n";
         return 1;

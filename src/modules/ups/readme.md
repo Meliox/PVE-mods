@@ -1,4 +1,4 @@
-# UPS
+# UPS configuration
 
 Adds a **UPS** item to the Proxmox VE node menu for monitoring and configuring
 Network UPS Tools (NUT). Supports one local UPS per node and multiple remote
@@ -12,12 +12,7 @@ monitor connections.
 - Automatically stages valid edits; **Apply staged changes** applies them.
 - Shows NUT service status and apply progress in a Proxmox task viewer.
 
-The UPS view refreshes every 3 seconds while open. In `standalone` and
-`netserver` modes, it lists locally served UPS devices using recognized USB
-drivers with `port=auto` or serial drivers with a `/dev/` port. In `netclient`
-mode, it lists live `MONITOR` connections. Network and simulated drivers are
-not listed as local devices. Unreachable devices are shown as **Unavailable**.
-The `node_info` UPS summary is configured separately.
+In `standalone` and `netserver` modes, it lists locally served UPS devices using recognized USB drivers with `port=auto` or serial drivers with a `/dev/` port. In `netclient` mode, it lists live `MONITOR` connections. Network and simulated drivers are not listed as local devices. Unreachable devices are shown as **Unavailable**. The `node_info` UPS summary is configured separately.
 
 <p align="center"><img src="images/ups-status.png" alt="UPS status view with simulated readings"></p>
 
@@ -33,7 +28,6 @@ battery health are not checked.
 | `nut-client`, `nut-server` | NUT tools, monitoring and server. |
 | `nut-scanner` | Optional USB discovery. |
 | `Sys.Audit` | View UPS status on the selected node. |
-| `root@pam` and `Sys.Modify` | Configure NUT on the selected node. |
 
 Enable the module on each node with `pve-mods-configure`. It offers to install
 missing NUT packages; declining or an installation failure leaves the module
@@ -70,7 +64,9 @@ The screenshots show simulated data.
 Valid edits are staged after a short pause; Advanced edits stage when the editor
 loses focus. Staging does not change live NUT files. Invalid edits and staging
 errors remain unstaged. **Apply staged changes** applies *all* staged files,
-not just the current tab. **Advanced > Discard** removes staged changes.
+not just the current tab. Closing Advanced returns to Configuration and
+discards its text draft and all staged changes after confirmation. A discard
+task runs only when changes are staged.
 
 | Tab | Settings |
 |-----|----------|
@@ -99,32 +95,7 @@ files, including passwords: use a trusted screen and session. Missing files,
 symbolic links, unsupported syntax and external-edit conflicts are reported
 rather than silently overwritten.
 
-## Safety and recovery
+## Safety
 
 **Applying changes can interrupt monitoring or cause an immediate node and
-guest shutdown.** If the driver target is active, Apply re-enumerates drivers;
-it then restarts running NUT server and monitor services. NUT may also start
-other services. Files are not replaced as one transaction from NUT's point of
-view, and a successful restart does not prove that the shutdown policy works.
-Review the power state and configuration before applying or starting/stopping
-services. Test shutdown behavior on a disposable node.
-
-Threshold mode ignores the UPS low-battery flag and relies on charge or
-runtime readings. Missing or inaccurate readings can prevent or trigger
-shutdown. Disabling **Node shutdown enabled** replaces the command with
-`/bin/true`, but does not stop NUT's shutdown sequence or guarantee that the
-UPS stays on. UPS shutdown settings can affect all connected equipment.
-
-On failure, Apply attempts to restore the original files and services.
-Staged files and recovery data may contain passwords and are stored locally
-under `/var/lib/pve-mods/ups` with root-only permissions. If recovery fails or
-is interrupted, other edits are blocked until recovery succeeds. On the
-affected node, an administrator can request recovery and inspect the task:
-
-```sh
-pvesh create /nodes/NODE/pve-mods-ups-config --action recover --confirm 1
-```
-
-Replace `NODE` with the node name. Recovery may restart NUT services and cause
-shutdown; it will not overwrite files changed externally since the operation.
-
+guest shutdown.**

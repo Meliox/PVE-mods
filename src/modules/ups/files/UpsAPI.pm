@@ -50,6 +50,19 @@ sub register {
     };
 
     $class->register_method({
+        name => 'pve_mods_ups_pending',
+        path => 'pve-mods-ups-pending',
+        method => 'GET',
+        protected => 1,
+        proxyto => 'node',
+        permissions => { check => ['perm', '/nodes/{node}', ['Sys.Modify']] },
+        description => 'Check whether any NUT configuration changes are staged.',
+        parameters => { additionalProperties => 0, properties => { node => get_standard_option('pve-node') } },
+        returns => { type => 'object', properties => { staged => { type => 'boolean' } } },
+        code => sub { return $pve_mods_nut_manager->()->staged_status(); },
+    });
+
+    $class->register_method({
         name => 'pve_mods_ups_config',
         path => 'pve-mods-ups-config',
         method => 'GET',
@@ -235,12 +248,12 @@ sub register {
         protected => 1,
         proxyto => 'node',
         permissions => { check => ['perm', '/nodes/{node}', ['Sys.Modify']] },
-        description => 'Apply, discard or recover staged local NUT configuration.',
+        description => 'Apply or discard staged local NUT configuration.',
         parameters => {
             additionalProperties => 0,
             properties => {
                 node => get_standard_option('pve-node'),
-                action => { type => 'string', enum => [qw(apply discard recover)], description => 'Configuration action.' },
+                action => { type => 'string', enum => [qw(apply discard)], description => 'Configuration action.' },
                 confirm => { type => 'boolean', optional => 1, description => 'Confirm service interruption and shutdown risk.' },
                 version_ack => { type => 'boolean', optional => 1, description => 'Confirm use of untested or unavailable NUT versions.' },
                 version_digest => { type => 'string', pattern => '[a-f0-9]{64}', optional => 1 },
@@ -251,16 +264,14 @@ sub register {
         code => sub {
             my ($param) = @_;
             my $manager = $pve_mods_nut_manager->();
-            die "Recovery requires explicit confirmation\n"
-                if $param->{action} eq 'recover' && !$param->{confirm};
+            die "Unsupported UPS configuration action\n"
+                if $param->{action} ne 'apply' && $param->{action} ne 'discard';
             die "Applying NUT changes requires explicit confirmation\n"
                 if $param->{action} eq 'apply' && !$param->{confirm};
             my $rpcenv = PVE::RPCEnvironment::get();
             return $rpcenv->fork_worker('pve-mods-ups', undef, $rpcenv->get_user(), sub {
                 if ($param->{action} eq 'discard') {
                     $manager->discard();
-                } elsif ($param->{action} eq 'recover') {
-                    $manager->recover();
                 } else {
                     $manager->apply(@{$param}{qw(confirm version_ack version_digest version_unknown)});
                 }
@@ -471,6 +482,7 @@ sub index_entries {
         pve-mods-ups-monitors
         pve-mods-ups-users
         pve-mods-ups-services
+        pve-mods-ups-pending
         pve-mods-ups-config
         pve-mods-ups-credential
     );
