@@ -19,6 +19,7 @@ Extends the Proxmox VE node status view with live hardware sensor data. A backgr
     - [Other](#other)
     - [Additional sysfs temperatures](#additional-sysfs-temperatures)
   - [Fan speeds](#fan-speeds)
+    - [ITE IT8613E fan sensors](#ite-it8613e-fan-sensors)
   - [NVIDIA GPU](#nvidia-gpu)
   - [Intel GPU](#intel-gpu)
     - [Security concern: the `CAP_PERFMON` capability](#security-concern-the-cap_perfmon-capability)
@@ -128,6 +129,23 @@ custom source or disable the built-in source by adding an entry such as
 Shows system fans (CPU, chassis) from `lm-sensors` and the fans of NVIDIA, AMD and Intel GPUs when available. Fans reporting zero speed can optionally be shown or hidden during `pve-mods-configure`.
 
 <p align="center"><img src="images/fan-speeds.png" alt="System and GPU fan speeds"></p>
+
+#### ITE IT8613E fan sensors
+
+The stock `it87` driver may not detect IT8613E fan sensors, including on some
+AMD mini-PCs. The recommended [frankcrawford/it87 driver](https://github.com/frankcrawford/it87)
+supports the chip via DKMS (matching kernel headers are required; Secure Boot
+may require signing). Load `it87` as root and add it to `/etc/modules-load.d/`
+for automatic loading.
+
+For testing only, `modprobe it87 force_id=0x8622` can expose fan RPM with the
+stock driver if `it87` is not already loaded. It misidentifies the chip and may
+show incorrect voltages, false alarms and phantom temperatures; do not rely on
+these readings for control decisions.
+
+With either approach, check `sensors`, then rerun `pve-mods-configure` and
+enable fan monitoring. Results vary by hardware and kernel; see
+[#502](https://github.com/Meliox/PVE-mods/issues/502).
 
 ### NVIDIA GPU
 
