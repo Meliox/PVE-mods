@@ -256,12 +256,12 @@ function renderCpuThermal(info) {
         const count = values.length;
         const countLabel = `<span style="white-space: nowrap; opacity: 0.7;">(${count} ${Ext.htmlEncode(count === 1 ? gettext('sensor') : gettext('sensors'))})</span>`;
         const summary = count === 1
-            ? `${colored(minimum.value, minimum.state)} ${countLabel}`
+            ? colored(minimum.value, minimum.state)
             : `${gettext('Min')}: ${colored(minimum.value, minimum.state)}`
                 + ` &middot; ${gettext('Avg')}: ${colored(average, averageState)}`
-                + ` &middot; ${gettext('Max')}: ${colored(maximum.value, maximum.state)} ${countLabel}`;
+                + ` &middot; ${gettext('Max')}: ${colored(maximum.value, maximum.state)}`;
         const label = Ext.htmlEncode(group.model || gettext('Unknown CPU'));
-        return `<tr><td style="width: 50%; padding: 2px 10px 2px 20px; vertical-align: top; overflow-wrap: anywhere;">${label}</td>`
+        return `<tr><td style="width: 50%; padding: 2px 10px 2px 20px; vertical-align: top; overflow-wrap: anywhere;">${label} ${countLabel}</td>`
             + `<td style="width: 50%; padding: 2px 0 2px 10px; text-align: right; vertical-align: top; white-space: normal; overflow-wrap: anywhere;">${summary}</td></tr>`;
     }).join('');
     return `<table style="width: 100%; table-layout: fixed; border-collapse: collapse;">${rows}</table>`;

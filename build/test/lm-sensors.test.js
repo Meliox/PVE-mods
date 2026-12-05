@@ -153,7 +153,9 @@ test('CPU summary uses the cores of a package and escapes the model name', () =>
     assert.ok(html.includes('Min: <span style="">48.0&deg;C</span>'));
     assert.ok(html.includes('Avg: <span style="">52.0&deg;C</span>'));
     assert.ok(html.includes('Max: <span style="">56.0&deg;C</span>'));
-    assert.ok(html.includes('(2 sensors)'));
+    const cells = html.match(/<td\b[^>]*>.*?<\/td>/g);
+    assert.match(cells[0], /Intel\(R\) Core\(TM\) Test &lt;CPU&gt; .*?\(2 sensors\)/);
+    assert.doesNotMatch(cells[1], /sensors?\)/);
 });
 
 test('CPU summary lists both packages of a real dual-socket capture', () => {
@@ -202,9 +204,10 @@ test('Raspberry Pi cpu_thermal shows a single sensor', () => {
     const html = renderCpu(enabled({
         'cpu_thermal-virtual-0': { temp1: { input: { value: 47.2 } }, cpu_model: 'Raspberry Pi 5' },
     }));
-    assert.ok(html.includes('Raspberry Pi 5'));
-    assert.ok(html.includes('47.2&deg;C'));
-    assert.ok(html.includes('(1 sensor)'));
+    const cells = html.match(/<td\b[^>]*>.*?<\/td>/g);
+    assert.match(cells[0], /Raspberry Pi 5 .*?\(1 sensor\)/);
+    assert.match(cells[1], /47\.2&deg;C/);
+    assert.doesNotMatch(cells[1], /sensors?\)/);
     assert.ok(!html.includes('Min:'));
 });
 
