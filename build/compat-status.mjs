@@ -25,12 +25,6 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BADGE_COLORS = {
-  passing: "brightgreen",
-  failing: "red",
-  unavailable: "lightgrey",
-};
-
 // Merge one result into the previous persisted status of the same mod.
 // Either argument may be undefined.
 export function mergeStatus(previous, result) {
@@ -73,18 +67,12 @@ export function mergeStatus(previous, result) {
 
 // Shields.io endpoint JSON for the status badge.
 export function statusBadge(status) {
-  if (!status) {
-    return { schemaVersion: 1, label: "mods test", message: "unknown", color: "lightgrey" };
-  }
-  let message = status.status;
-  if (status.status === "failing" && status.failing_since) {
-    message = `failing since ${status.failing_since}`;
-  }
+  const passing = status?.status === "passing";
   return {
     schemaVersion: 1,
     label: "mods test",
-    message,
-    color: BADGE_COLORS[status.status] ?? "lightgrey",
+    message: passing ? "passing" : "not passing",
+    color: passing ? "brightgreen" : "red",
   };
 }
 
@@ -119,15 +107,11 @@ export function packageBadges(status) {
 export function overallBadge(statuses) {
   const total = statuses.length;
   const passing = statuses.filter((s) => s.status === "passing").length;
-  const failing = statuses.filter((s) => s.status === "failing").length;
-  let color = "brightgreen";
-  if (failing > 0) color = "red";
-  else if (passing < total) color = "yellow";
   return {
     schemaVersion: 1,
     label: "daily mods test",
     message: total ? `${passing}/${total} mods passing` : "unknown",
-    color: total ? color : "lightgrey",
+    color: total && passing === total ? "brightgreen" : "red",
   };
 }
 
