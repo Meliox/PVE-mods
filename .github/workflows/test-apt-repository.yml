@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - 'build/apt-repository.sh'
-      - 'build/test/apt-repository.sh'
+      - 'tests/build/apt-repository.sh'
       - '.github/workflows/apt-repository.yml'
       - '.github/workflows/test-apt-repository.yml'
 
@@ -21,4 +21,4 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y dpkg-dev apt-utils gnupg
       - name: Test repository suites
-        run: bash build/test/apt-repository.sh
+        run: bash tests/build/apt-repository.sh

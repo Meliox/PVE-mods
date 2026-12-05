@@ -25,7 +25,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Test patch target package reporting
-        run: bash build/test/test-report-patch-packages.sh
+        run: bash tests/integration/test-report-patch-packages.sh
+
+      - name: Test build tools
+        run: node --test tests/build/compat-status.test.mjs tests/build/apt-worker.test.mjs
 
       - name: Download deb artifact
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -35,57 +38,60 @@ jobs:
           path: deb
 
       - name: Fetch upstream Proxmox files
-        run: bash build/test/fetch-proxmox-files.sh
+        run: bash tests/integration/fetch-proxmox-files.sh
 
       - name: Install built package
         run: apt-get install -y ./deb/*.deb
 
       - name: Test package upgrade patch reversion
-        run: bash build/test/test-upgrade-revert.sh
+        run: bash tests/integration/test-upgrade-revert.sh
 
       - name: Test configure patch flow
-        run: bash build/test/test-configure-patch-flow.sh
+        run: bash tests/integration/test-configure-patch-flow.sh
 
       - name: Test OIDC access policy migration
-        run: bash build/test/oidc-access-migration.sh
+        run: bash tests/modules/oidc_access_policy/oidc-access-migration.sh
 
       - name: Test OIDC access policy and configuration
         run: |
-          prove build/test/oidc-access-policy.t
-          bash build/test/oidc-access-configure.sh
+          prove tests/modules/oidc_access_policy/oidc-access-policy.t
+          bash tests/modules/oidc_access_policy/oidc-access-configure.sh
 
       - name: Test Intel GPU permission lifecycle
-        run: bash build/test/test-intel-permissions.sh
+        run: bash tests/modules/node_info/test-intel-permissions.sh
 
-      - name: Test all mods
-        run: bash build/test/test-patches.sh all
+      - name: Test all mod patches
+        run: bash tests/integration/test-patches.sh all
 
       - name: Validate source syntax
-        run: bash build/test/test-syntax.sh all 
+        run: bash tests/integration/test-syntax.sh all
 
       - name: Test independent node summary columns
-        run: node --test build/test/summary-columns.test.js build/test/ups-details.test.js
+        run: node --test tests/modules/node_info/summary-columns.test.js tests/modules/node_info/ups-details.test.js
 
       - name: Test node search guest network information
-        run: bash build/test/node-search.sh
+        run: bash tests/modules/node_search/node-search.sh
+
+      - name: Test Guest Summary
+        run: bash tests/modules/guest_summary/guest-summary.sh
 
       - name: Test UPS API, interface and configuration
-        run: bash build/test/ups.sh
+        run: bash tests/modules/ups/ups.sh
 
       - name: Test UPS daemon lifecycle
-        run: bash build/test/ups-lifecycle.sh
+        run: bash tests/modules/ups/ups-lifecycle.sh
 
       - name: Test Network Topology
-        run: bash build/test/network-topology.sh
+        run: bash tests/modules/network_topology/network-topology.sh
 
       - name: Test storage health parsers
-        run: bash build/test/test-storage-health.sh
+        run: bash tests/modules/node_info/test-storage-health.sh
 
       - name: Test collector interval configuration and lifecycle
-        run: prove build/test/test-intervals.t
+        run: prove tests/modules/node_info/test-intervals.t
 
       - name: Test GPU support
-        run: bash build/test/test-gpu.sh
+        run: bash tests/modules/node_info/test-gpu.sh
 
       - name: Test lm-sensors support
-        run: bash build/test/test-lm-sensors.sh
+        run: bash tests/modules/node_info/test-lm-sensors.sh

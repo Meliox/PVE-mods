@@ -99,17 +99,17 @@ jobs:
         id: fetch
         env:
           PVE_MODS_PACKAGE_DIR: ${{ runner.temp }}/proxmox-packages
-        run: bash build/test/fetch-proxmox-files.sh
+        run: bash tests/integration/fetch-proxmox-files.sh
 
       - name: Capture patch target package versions
         id: packages
         env:
           MOD: ${{ matrix.mod }}
         run: |
-          bash build/test/report-patch-packages.sh \
+          bash tests/integration/report-patch-packages.sh \
             "src/modules/$MOD/patches" "$RUNNER_TEMP/proxmox-packages" \
             > "$RUNNER_TEMP/patch-packages.md"
-          bash build/test/report-patch-packages.sh \
+          bash tests/integration/report-patch-packages.sh \
             "src/modules/$MOD/patches" "$RUNNER_TEMP/proxmox-packages" json \
             > "$RUNNER_TEMP/patch-packages.json"
           cat "$RUNNER_TEMP/patch-packages.md"
@@ -122,11 +122,11 @@ jobs:
         id: test
         run: |
           set -o pipefail
-          bash build/test/test-patches.sh "${{ matrix.mod }}" 2>&1 | tee test-output.log
+          bash tests/integration/test-patches.sh "${{ matrix.mod }}" 2>&1 | tee test-output.log
 
       - name: Validate source syntax
         id: syntax
-        run: bash build/test/test-syntax.sh "${{ matrix.mod }}"
+        run: bash tests/integration/test-syntax.sh "${{ matrix.mod }}"
 
       # Distinguish patch/syntax failures ("fail") from runs that could not
       # complete, e.g. a package download outage ("unavailable").
