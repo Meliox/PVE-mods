@@ -1,3 +1,9 @@
+pve-mods (2.3.1) stable; urgency=low
+
+  * 8b5b056 fix(node_info): handle UTF-8 sensor output during config (#514) by @Meliox
+
+ -- github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>  Sat, 05 Dec 2026 18:51:09 +0000
+
 pve-mods (2.3.0) stable; urgency=low
 
   * 1908691 docs(node_info): document IT8613E fan sensor support (#511) by @Meliox
