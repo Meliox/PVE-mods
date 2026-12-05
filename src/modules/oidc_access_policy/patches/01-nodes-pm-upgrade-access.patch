@@ -1,30 +1,15 @@
 --- a/usr/share/perl5/PVE/API2/Nodes.pm
 +++ b/usr/share/perl5/PVE/API2/Nodes.pm
-@@ -1181,13 +1181,36 @@
+@@ -1181,13 +1181,21 @@
      },
  );
  
-+# pve-mods oidc_console_access: lets members of upgrade_groups run the 'upgrade' shell command
++# pve-mods oidc_access_policy: lets trusted users run the 'upgrade' shell command
 +sub pvemods_upgrade_allowed {
 +    my ($userid, $shellcmd) = @_;
-+
 +    return 0 if !defined($shellcmd) || $shellcmd ne 'upgrade';
-+
-+    my $conf = '/etc/pve-mods/conf.d/oidc_console_access.conf';
-+    return 0 if !-r $conf;
-+
-+    my $config = file_get_contents($conf);
-+    my ($enabled) = $config =~ /^\s*upgrade\s*=\s*(1)\s*$/m;
-+    return 0 if !defined($enabled);
-+
-+    my ($groups) = $config =~ /^\s*upgrade_groups\s*=\s*(.*?)\s*$/m;
-+    return 0 if !defined($groups) || $groups eq '';
-+
-+    my $usercfg = cfs_read_file('user.cfg');
-+    return 0 if !PVE::AccessControl::check_user_enabled($usercfg, $userid, 1);
-+
-+    my $user_groups = $usercfg->{users}->{$userid}->{groups} // {};
-+    return scalar(grep { $user_groups->{$_} } split(/[\s,]+/, $groups)) ? 1 : 0;
++    require PVE::PVEMods::OIDCAccessPolicy;
++    return PVE::PVEMods::OIDCAccessPolicy::allowed($userid, 'upgrade');
 +}
 +
  sub get_shell_command {

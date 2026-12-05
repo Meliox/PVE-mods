@@ -64,7 +64,10 @@ _load_main_conf() {
         case "${section}.${key}" in
             modules.node_info)    MOD_NODE_INFO="$val" ;;
             modules.nag_screen)   MOD_NAG_SCREEN="$val" ;;
-            modules.oidc_console_access) MOD_OIDC_CONSOLE_ACCESS="$val" ;;
+            modules.oidc_access_policy) MOD_OIDC_ACCESS_POLICY="$val" ;;
+            modules.oidc_console_access)
+                err "Legacy OIDC access settings have not been migrated. Resolve any reported conflict and run /usr/lib/pve-mods/migrate-oidc-access.sh first."
+                ;;
             modules.guest_summary) MOD_GUEST_SUMMARY="$val" ;;
             modules.node_search) MOD_NODE_SEARCH="$val" ;;
             modules.ups)           MOD_UPS="$val" ;;
@@ -87,7 +90,7 @@ write_main_conf() {
 [modules]
 node_info=${MOD_NODE_INFO}
 nag_screen=${MOD_NAG_SCREEN}
-oidc_console_access=${MOD_OIDC_CONSOLE_ACCESS}
+oidc_access_policy=${MOD_OIDC_ACCESS_POLICY}
 guest_summary=${MOD_GUEST_SUMMARY}
 node_search=${MOD_NODE_SEARCH}
 ups=${MOD_UPS}
@@ -128,17 +131,17 @@ main() {
     fi
 
     # ── Initialize all config variables with safe defaults ────────────────────
-    MOD_NODE_INFO=0; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=0; MOD_GUEST_SUMMARY=0; MOD_NODE_SEARCH=0; MOD_UPS=0; PVE_TRIGGER_ENABLED=0
+    MOD_NODE_INFO=0; MOD_NAG_SCREEN=0; MOD_OIDC_ACCESS_POLICY=0; MOD_GUEST_SUMMARY=0; MOD_NODE_SEARCH=0; MOD_UPS=0; PVE_TRIGGER_ENABLED=0
     node_info_defaults
     nag_screen_defaults
-    oidc_console_access_defaults
+    oidc_access_policy_defaults
     guest_summary_defaults
     node_search_defaults
     ups_defaults
     _load_main_conf
     node_info_load_conf
     nag_screen_load_conf
-    oidc_console_access_load_conf
+    oidc_access_policy_load_conf
     guest_summary_load_conf
     node_search_load_conf
     ups_load_conf
@@ -150,7 +153,7 @@ main() {
     echo "Available options (select one):"
     echo -e "  [1] Node Info   $(mod_status "$MOD_NODE_INFO") — sensor readings, GPU stats, UPS, system information"
     echo -e "  [2] Nag Screen  $(mod_status "$MOD_NAG_SCREEN") — remove Proxmox subscription nag screen"
-    echo -e "  [3] OIDC Console Access $(mod_status "$MOD_OIDC_CONSOLE_ACCESS") — grant selected groups Upgrade and/or root Shell access"
+    echo -e "  [3] OIDC Access Policy $(mod_status "$MOD_OIDC_ACCESS_POLICY") — grant a trusted group console access"
     echo -e "  [4] Auto re-patch on PVE upgrade $(mod_status "$PVE_TRIGGER_ENABLED") — automatically re-apply patches when"
     echo    "                    pve-manager is upgraded"
     echo -e "  [5] Guest Summary $(mod_status "$MOD_GUEST_SUMMARY") — merge VM/LXC CPU and memory pressure graphs"
@@ -202,21 +205,21 @@ main() {
             write_main_conf; nag_screen_write_conf
             ;;
         3)
-            selected_mod="oidc_console_access"
-            local _oidc_prev_state="$MOD_OIDC_CONSOLE_ACCESS"
-            section "OIDC Console Access Configuration"
-            oidc_console_access_configure
-            if [[ -n "$OIDC_CONSOLE_ACCESS_UPGRADE_GROUPS" || -n "$OIDC_CONSOLE_ACCESS_SHELL_GROUPS" ]]; then
-                MOD_OIDC_CONSOLE_ACCESS=1
+            selected_mod="oidc_access_policy"
+            local _oidc_prev_state="$MOD_OIDC_ACCESS_POLICY"
+            section "OIDC Access Policy Configuration"
+            oidc_access_policy_configure
+            if [[ -n "$OIDC_ACCESS_POLICY_GROUP" && ( "$OIDC_ACCESS_POLICY_UPGRADE" == "1" || "$OIDC_ACCESS_POLICY_SHELL" == "1" ) ]]; then
+                MOD_OIDC_ACCESS_POLICY=1
                 patching_needed=1
                 # Only an active module can have patches for features that were
                 # just switched off; from state 0/2 a revert would fail falsely.
                 [[ "$_oidc_prev_state" == "1" ]] && refresh_patches=1
             else
-                MOD_OIDC_CONSOLE_ACCESS=0
-                info "No OIDC Console Access features enabled; the module will be removed."
+                MOD_OIDC_ACCESS_POLICY=0
+                info "No OIDC Access Policy features enabled; the module will be removed."
             fi
-            write_main_conf; oidc_console_access_write_conf
+            write_main_conf; oidc_access_policy_write_conf
             ;;
         4)
             if [[ "$PVE_TRIGGER_ENABLED" == "1" ]]; then

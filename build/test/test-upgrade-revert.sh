@@ -351,14 +351,14 @@ rm -f "${PVE_MODs_TEST_CALLS}.fail"
 for hook in post-apply.sh post-revert.sh; do
     : > "$PVE_MODs_TEST_CALLS"
     rc=0
-    bash "$SCRIPT_DIR/../../src/modules/oidc_console_access/patches/$hook" > "$TMP_DIR/hook.log" 2>&1 || rc=$?
+    bash "$SCRIPT_DIR/../../src/modules/oidc_access_policy/patches/$hook" > "$TMP_DIR/hook.log" 2>&1 || rc=$?
     [[ "$rc" == "100" ]] || fail "$hook did not request a pveproxy reload"
     [[ "$(cat "$PVE_MODs_TEST_CALLS")" == "systemd-run --quiet --on-active=5s --unit=pve-mods-reload-pvedaemon systemctl reload-or-try-restart pvedaemon" ]] \
         || fail "$hook did not schedule a graceful pvedaemon reload"
 
     touch "${PVE_MODs_TEST_CALLS}.fail"
     rc=0
-    bash "$SCRIPT_DIR/../../src/modules/oidc_console_access/patches/$hook" > "$TMP_DIR/hook.log" 2>&1 || rc=$?
+    bash "$SCRIPT_DIR/../../src/modules/oidc_access_policy/patches/$hook" > "$TMP_DIR/hook.log" 2>&1 || rc=$?
     [[ "$rc" == "100" ]] || fail "$hook aborted after a scheduling failure"
     grep -q 'WARNING: Could not schedule pvedaemon reload' "$TMP_DIR/hook.log" || fail "$hook hid the scheduling failure"
     rm -f "${PVE_MODs_TEST_CALLS}.fail"

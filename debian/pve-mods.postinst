@@ -100,6 +100,24 @@ _report_incompatible_modules() {
 
 case "$1" in
     configure)
+        if ! /usr/lib/pve-mods/migrate-oidc-access.sh; then
+            echo "pve-mods: WARNING: OIDC access migration failed; its patches were not applied." >&2
+            mapfile -t other_modules < <(awk -F= '
+                /^\[/ { in_modules = ($0 == "[modules]") }
+                in_modules && /^[^#=]+=/ {
+                    key = $1; value = $2
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+                    if (key != "oidc_console_access" && key != "oidc_access_policy" &&
+                        (value == "1" || value == "2")) print key
+                }
+            ' "${CONF_DIR}/pve-mods.conf")
+            if [ "${#other_modules[@]}" -gt 0 ] && ! /usr/lib/pve-mods/apply-patches.sh "${other_modules[@]}"; then
+                echo "pve-mods: WARNING: Some other patches failed to apply. Run 'pve-mods-configure' to retry." >&2
+            fi
+            _report_incompatible_modules
+            exit 0
+        fi
         # Apply patches for any enabled modules. Don't abort the install if a
         # patch fails — warn instead so dpkg doesn't end half-configured.
         if ! /usr/lib/pve-mods/apply-patches.sh; then

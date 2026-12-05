@@ -31,11 +31,17 @@ nag_screen_defaults() { :; }
 nag_screen_load_conf() { :; }
 nag_screen_configure() { :; }
 nag_screen_write_conf() { :; }
-oidc_console_access_defaults() { :; }
-oidc_console_access_load_conf() { :; }
-oidc_console_access_configure() { OIDC_CONSOLE_ACCESS_UPGRADE_GROUPS=admins; }
-oidc_console_access_write_conf() {
-    printf '[access]\nupgrade=1\nshell=%s\n' "${OIDC_TEST_SHELL:-0}" > "$CONFD_DIR/oidc_console_access.conf"
+oidc_access_policy_defaults() { :; }
+oidc_access_policy_load_conf() { :; }
+oidc_access_policy_configure() {
+    OIDC_ACCESS_POLICY_GROUP=admins
+    OIDC_ACCESS_POLICY_UPGRADE="${OIDC_TEST_UPGRADE:-1}"
+    OIDC_ACCESS_POLICY_SHELL="${OIDC_TEST_SHELL:-0}"
+}
+oidc_access_policy_write_conf() {
+    printf '[access]\ngroup=%s\nupgrade=%s\nshell=%s\n' \
+        "$OIDC_ACCESS_POLICY_GROUP" "$OIDC_ACCESS_POLICY_UPGRADE" \
+        "$OIDC_ACCESS_POLICY_SHELL" > "$CONFD_DIR/oidc_access_policy.conf"
 }
 guest_summary_defaults() { :; }
 guest_summary_load_conf() { :; }
@@ -71,7 +77,7 @@ cat > "$MAIN_CONF" <<'CONF'
 [modules]
 node_info=0
 nag_screen=0
-oidc_console_access=0
+oidc_access_policy=0
 guest_summary=0
 node_search=0
 
@@ -143,7 +149,7 @@ cat > "$MAIN_CONF" <<'CONF'
 [modules]
 node_info=1
 nag_screen=0
-oidc_console_access=0
+oidc_access_policy=0
 guest_summary=0
 node_search=0
 
@@ -162,13 +168,13 @@ grep -q '^node_info=0$' "$MAIN_CONF" \
 grep -q '^reload-or-try-restart pveproxy$' "$CALLS" \
     || fail "reverting the patch did not request a pveproxy reload"
 
-mkdir -p "$PATCHES_DIR/oidc_console_access"
-cat > "$PATCHES_DIR/oidc_console_access/patches.list" <<'MANIFEST'
+mkdir -p "$PATCHES_DIR/oidc_access_policy"
+cat > "$PATCHES_DIR/oidc_access_policy/patches.list" <<'MANIFEST'
 upgrade.patch access.upgrade=1
 shell.patch   access.shell=1
 MANIFEST
 for name in upgrade shell; do
-    cat > "$PATCHES_DIR/oidc_console_access/$name.patch" <<PATCH
+    cat > "$PATCHES_DIR/oidc_access_policy/$name.patch" <<PATCH
 --- a/usr/share/demo/$name
 +++ b/usr/share/demo/$name
 @@ -1 +1 @@
@@ -182,29 +188,39 @@ sed -i 's/^node_info=.*/node_info=0/' "$MAIN_CONF"
 printf 'actual\n' > "$TEST_ROOT/usr/share/demo/upgrade"
 printf 'expected\n' > "$TEST_ROOT/usr/share/demo/shell"
 if output="$(run_configure 3)"; then
-    fail "enabling OIDC Console Access unexpectedly succeeded for an incompatible patch"
+    fail "enabling OIDC Access Policy unexpectedly succeeded for an incompatible patch"
 fi
 echo "$output"
 ! grep -q "Refreshing patches\\|could not be reverted cleanly" <<< "$output" \
     || fail "first OIDC enable attempted to revert unapplied patches"
 grep -q "marked as incompatible (state 2)" <<< "$output" \
-    || fail "patch preflight did not mark OIDC Console Access incompatible"
-grep -q '^oidc_console_access=2$' "$MAIN_CONF" \
-    || fail "OIDC Console Access did not retain the incompatible state"
+    || fail "patch preflight did not mark OIDC Access Policy incompatible"
+grep -q '^oidc_access_policy=2$' "$MAIN_CONF" \
+    || fail "OIDC Access Policy did not retain the incompatible state"
 
 # Reconfiguring an active module must still remove a feature switched off.
 printf 'patched\n' > "$TEST_ROOT/usr/share/demo/upgrade"
 printf 'patched\n' > "$TEST_ROOT/usr/share/demo/shell"
-sed -i 's/^oidc_console_access=.*/oidc_console_access=1/' "$MAIN_CONF"
+sed -i 's/^oidc_access_policy=.*/oidc_access_policy=1/' "$MAIN_CONF"
 output="$(OIDC_TEST_SHELL=0 run_configure 3)"
 echo "$output"
 grep -q "Refreshing patches" <<< "$output" \
-    || fail "reconfiguring active OIDC Console Access did not refresh patches"
+    || fail "reconfiguring active OIDC Access Policy did not refresh patches"
 [[ "$(cat "$TEST_ROOT/usr/share/demo/shell")" == expected ]] \
     || fail "disabled OIDC shell feature patch was not removed"
 [[ "$(cat "$TEST_ROOT/usr/share/demo/upgrade")" == patched ]] \
     || fail "enabled OIDC upgrade feature patch was not re-applied"
+grep -q '^oidc_access_policy=1$' "$MAIN_CONF" \
+    || fail "reconfigured OIDC Access Policy did not stay enabled"
+
+# Do not overwrite a legacy configuration if package migration needs attention.
+sed -i 's/^oidc_access_policy=.*/oidc_console_access=1/' "$MAIN_CONF"
+if output="$(run_configure 4)"; then
+    fail "configurator accepted an unmigrated legacy module"
+fi
+grep -q 'have not been migrated' <<< "$output" \
+    || fail "configurator did not explain the legacy migration problem"
 grep -q '^oidc_console_access=1$' "$MAIN_CONF" \
-    || fail "reconfigured OIDC Console Access did not stay enabled"
+    || fail "configurator overwrote the unmigrated legacy state"
 
 echo "[test] configure patch flow passed"
