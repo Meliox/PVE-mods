@@ -1,0 +1,38 @@
+--- a/usr/share/pve-manager/js/pvemanagerlib.js
++++ b/usr/share/pve-manager/js/pvemanagerlib.js
+@@ -54650,6 +54650,35 @@
+                     itemId: 'notes',
+                 },
+             );
++            me.items.push({
++                xtype: 'panel',
++                title: gettext('UPS'),
++                iconCls: 'fa fa-battery-three-quarters',
++                itemId: 'pve-mods-ups',
++                layout: 'fit',
++                listeners: {
++                    afterrender: function (panel) {
++                        const addUPS = function () {
++                            if (!panel.destroyed) {
++                                panel.add({ xtype: 'pveModsUPS', nodename: nodename });
++                            }
++                        };
++                        if (Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
++                            addUPS();
++                        } else {
++                            Ext.Loader.loadScript({
++                                url: '/pve2/js/PveMods_UPS.js',
++                                onLoad: addUPS,
++                                onError: function () {
++                                    if (!panel.destroyed) {
++                                        panel.update(Ext.htmlEncode(gettext('Unable to load UPS interface')));
++                                    }
++                                },
++                            });
++                        }
++                    },
++                },
++            });
+         }
+ 
+         if (caps.nodes['Sys.Console']) {

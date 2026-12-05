@@ -45,6 +45,10 @@ node_search_defaults() { :; }
 node_search_load_conf() { :; }
 node_search_configure() { :; }
 node_search_write_conf() { :; }
+ups_defaults() { :; }
+ups_load_conf() { :; }
+ups_configure() { :; }
+ups_write_conf() { :; }
 STUB
 
 cat > "$TMP_DIR/bin/systemctl" <<'STUB'

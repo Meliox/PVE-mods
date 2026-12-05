@@ -61,6 +61,12 @@ jobs:
       - name: Test node search guest network information
         run: bash build/test/node-search.sh
 
+      - name: Test UPS API, interface and configuration
+        run: bash build/test/ups.sh
+
+      - name: Test UPS daemon lifecycle
+        run: bash build/test/ups-lifecycle.sh
+
       - name: Test storage health parsers
         run: bash build/test/test-storage-health.sh
 

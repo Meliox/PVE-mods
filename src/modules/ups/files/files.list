@@ -1,0 +1,7 @@
+# UPS status, configuration and interface
+UpsStatus.pm usr/share/perl5/PVE/PVEMods/UpsStatus.pm
+UpsAPI.pm usr/share/perl5/PVE/PVEMods/UPS/API.pm
+UpsConfig.pm usr/share/perl5/PVE/PVEMods/UPS/Config.pm
+UpsEdit.pm usr/share/perl5/PVE/PVEMods/UPS/Edit.pm
+UpsManager.pm usr/share/perl5/PVE/PVEMods/UPS/Manager.pm
+PveMods_UPS.js usr/share/pve-manager/js/PveMods_UPS.js
