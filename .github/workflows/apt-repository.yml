@@ -32,7 +32,7 @@ jobs:
           sudo apt-get install -y dpkg-dev apt-utils gnupg
 
       - name: Test repository suites
-        run: bash build/test/apt-repository.sh
+        run: bash tests/build/apt-repository.sh
 
       - name: Download release packages
         env:

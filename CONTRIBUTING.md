@@ -26,33 +26,36 @@ documentation improvements, and code contributions are welcome.
 
 ## Testing
 
+See the [test guide](tests/README.md) for the test layout, commands and requirements.
+
 The source syntax checks can be run from the repository root:
 
 ```bash
-bash build/test/test-syntax.sh all
+bash tests/integration/test-syntax.sh all
 ```
 
-This checks Perl, JavaScript, and shell syntax and requires Perl and Node.js.
+This checks Perl, JavaScript, and shell syntax and requires Perl, Node.js, and
+the Perl dependencies of the selected mods.
 
 The patch tests apply and revert patches on a Proxmox system and must be run as
 root. They modify system files, so use a disposable Proxmox test environment,
 not a production host:
 
 ```bash
-bash build/test/test-patches.sh all
+bash tests/integration/test-patches.sh all
 ```
 
 Package-upgrade patch reversion can also be tested with:
 
 ```bash
-bash build/test/test-upgrade-revert.sh
+bash tests/integration/test-upgrade-revert.sh
 ```
 
 Intel GPU permission handling can be tested without changing host capabilities
 or services (the test uses isolated command stubs):
 
 ```bash
-bash build/test/test-intel-permissions.sh
+bash tests/modules/node_info/test-intel-permissions.sh
 ```
 
 The pull request workflows also build and validate the package. Their

@@ -32,5 +32,5 @@ paths to Pages without a separate deployment change.
 Run the Worker tests with:
 
 ```bash
-node --test build/test/apt-worker.test.mjs
+node --test tests/build/apt-worker.test.mjs
 ```
