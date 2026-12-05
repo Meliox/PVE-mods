@@ -1,3 +1,21 @@
+pve-mods (2.3.0) stable; urgency=low
+
+  * 1908691 docs(node_info): document IT8613E fan sensor support (#511) by @Meliox
+  * 27bc893 fix(node_info): move CPU sensor count next to name (#508) by @Meliox
+  * a4b3578 feat(network_topology): add network topology view (#507) by @Meliox
+  * 7dcbbb3 feat(ups): allow trusted users to manage UPS
+  * 9ccf5ff refactor(oidc_console_access): rename module to oidc_access_policy and centralize access policy
+  * 4583dc1 feat(ups): add UPS monitoring and configuration (#500) by @Meliox
+  * e8cffe3 fix(node_info): resolve exact AMD GPU model names (#503) by @Meliox
+  * a050e2f fix(node_info): Prevent GPU history rrdcached permission errors from flooding logs (#493) by @Meliox
+  * 06c123f test(node_info): consolidate GPU test runners (#494) by @Meliox
+  * a536f4f docs(node_info): explain duplicate sysfs temperatures (#492) by @Meliox
+  * cdc7870 feat(node_info): add configurable sysfs temperatures (#475) by @Meliox
+  * 9955626 feat(node_info): show UPS details in a live sorted grid (#490) by @Meliox
+  * de67e48 fix(configure): avoid false revert failure when enabling a module (#487) by @Meliox
+
+ -- github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>  Sat, 05 Dec 2026 12:50:16 +0000
+
 pve-mods (2.2.4) stable; urgency=low
 
   * 111921c fix(node_info, nag_screen, node_search): support pve-manager 9.3.1 and proxmox-widget-toolkit 5.2.23 (#481) by @ccooss
