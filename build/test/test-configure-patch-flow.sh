@@ -56,6 +56,10 @@ ups_defaults() { :; }
 ups_load_conf() { :; }
 ups_configure() { :; }
 ups_write_conf() { :; }
+network_topology_defaults() { :; }
+network_topology_load_conf() { :; }
+network_topology_configure() { :; }
+network_topology_write_conf() { :; }
 STUB
 
 cat > "$TMP_DIR/bin/systemctl" <<'STUB'

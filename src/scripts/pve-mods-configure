@@ -71,6 +71,7 @@ _load_main_conf() {
             modules.guest_summary) MOD_GUEST_SUMMARY="$val" ;;
             modules.node_search) MOD_NODE_SEARCH="$val" ;;
             modules.ups)           MOD_UPS="$val" ;;
+            modules.network_topology) MOD_NETWORK_TOPOLOGY="$val" ;;
             pve_trigger.enabled)  PVE_TRIGGER_ENABLED="$val" ;;
         esac
     done < "$CONF_FILE"
@@ -94,6 +95,7 @@ oidc_access_policy=${MOD_OIDC_ACCESS_POLICY}
 guest_summary=${MOD_GUEST_SUMMARY}
 node_search=${MOD_NODE_SEARCH}
 ups=${MOD_UPS}
+network_topology=${MOD_NETWORK_TOPOLOGY}
 
 [pve_trigger]
 enabled=${PVE_TRIGGER_ENABLED}
@@ -131,13 +133,14 @@ main() {
     fi
 
     # ── Initialize all config variables with safe defaults ────────────────────
-    MOD_NODE_INFO=0; MOD_NAG_SCREEN=0; MOD_OIDC_ACCESS_POLICY=0; MOD_GUEST_SUMMARY=0; MOD_NODE_SEARCH=0; MOD_UPS=0; PVE_TRIGGER_ENABLED=0
+    MOD_NODE_INFO=0; MOD_NAG_SCREEN=0; MOD_OIDC_ACCESS_POLICY=0; MOD_GUEST_SUMMARY=0; MOD_NODE_SEARCH=0; MOD_UPS=0; MOD_NETWORK_TOPOLOGY=0; PVE_TRIGGER_ENABLED=0
     node_info_defaults
     nag_screen_defaults
     oidc_access_policy_defaults
     guest_summary_defaults
     node_search_defaults
     ups_defaults
+    network_topology_defaults
     _load_main_conf
     node_info_load_conf
     nag_screen_load_conf
@@ -145,6 +148,7 @@ main() {
     guest_summary_load_conf
     node_search_load_conf
     ups_load_conf
+    network_topology_load_conf
 
     # ── Module / feature selection ────────────────────────────────────────────
     # Existing settings are loaded above; the user picks ONE option to (re)configure
@@ -159,9 +163,10 @@ main() {
     echo -e "  [5] Guest Summary $(mod_status "$MOD_GUEST_SUMMARY") — merge VM/LXC CPU and memory pressure graphs"
     echo -e "  [6] Node Search $(mod_status "$MOD_NODE_SEARCH") — guest IP/MAC, hostname and OS in resource lists and Search"
     echo -e "  [7] UPS $(mod_status "$MOD_UPS") — monitor UPS devices and configure NUT services"
+    echo -e "  [8] Network Topology $(mod_status "$MOD_NETWORK_TOPOLOGY") — visualize node networking and connected guests"
     echo    "  [n] None / cancel"
     local modChoice selected_mod="" patching_needed=0 refresh_patches=0
-    modChoice=$(ask "Select an option (1/2/3/4/5/6/7/n)")
+    modChoice=$(ask "Select an option (1/2/3/4/5/6/7/8/n)")
 
     # A module in state 2 (enabled but incompatible) is either retried now or
     # switched off. Setting it to 1 lets the toggles below disable it.
@@ -172,6 +177,7 @@ main() {
         5) _state_var=MOD_GUEST_SUMMARY ;;
         6) _state_var=MOD_NODE_SEARCH ;;
         7) _state_var=MOD_UPS ;;
+        8) _state_var=MOD_NETWORK_TOPOLOGY ;;
     esac
     if [[ -n "$_state_var" && "${!_state_var}" == "2" ]]; then
         warn "This module is enabled but incompatible with this system right now."
@@ -264,6 +270,20 @@ main() {
                 info "The UPS interface will be applied."
             fi
             write_main_conf; ups_write_conf
+            ;;
+        8)
+            selected_mod="network_topology"
+            if [[ "$MOD_NETWORK_TOPOLOGY" == "1" ]]; then
+                MOD_NETWORK_TOPOLOGY=0; info "Network Topology will be removed."
+            else
+                section "Network Topology Configuration"
+                if ! network_topology_configure; then
+                    err "Network Topology was not enabled."
+                fi
+                MOD_NETWORK_TOPOLOGY=1; patching_needed=1
+                info "The Network Topology interface will be applied."
+            fi
+            write_main_conf; network_topology_write_conf
             ;;
         [nN]) info "No option selected. Exiting."; exit 0 ;;
         *)    warn "Invalid selection. Exiting."; exit 0 ;;
