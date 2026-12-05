@@ -3,8 +3,8 @@ pve-mods (2.3.0) stable; urgency=low
   * 1908691 docs(node_info): document IT8613E fan sensor support (#511) by @Meliox
   * 27bc893 fix(node_info): move CPU sensor count next to name (#508) by @Meliox
   * a4b3578 feat(network_topology): add network topology view (#507) by @Meliox
-  * 7dcbbb3 feat(ups): allow trusted users to manage UPS
-  * 9ccf5ff refactor(oidc_console_access): rename module to oidc_access_policy and centralize access policy
+  * 7dcbbb3 feat(ups): allow trusted users to manage UPS (#505) by @Meliox
+  * 9ccf5ff refactor(oidc_console_access): rename module to oidc_access_policy and centralize access policy (#504) by @Meliox
   * 4583dc1 feat(ups): add UPS monitoring and configuration (#500) by @Meliox
   * e8cffe3 fix(node_info): resolve exact AMD GPU model names (#503) by @Meliox
   * a050e2f fix(node_info): Prevent GPU history rrdcached permission errors from flooding logs (#493) by @Meliox
