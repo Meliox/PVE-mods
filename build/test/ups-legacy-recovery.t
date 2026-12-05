@@ -4,52 +4,44 @@ use Test::More;
 use File::Temp qw(tempdir);
 use FindBin;
 
-require "$FindBin::Bin/../../src/modules/ups/files/UpsManager.pm";
+my $source = "$FindBin::Bin/../../src/modules/ups/files";
+require "$source/UpsEdit.pm";
+$INC{'PVE/PVEMods/UPS/Edit.pm'} = "$source/UpsEdit.pm";
+require "$source/UpsManager.pm";
 
-sub fixture {
+for my $legacy (
+    [setup => { units => { 'nut-monitor.service' => { active => 'inactive', enabled => 'disabled' } } }],
+    [policy => { active => 'inactive', enabled => 'masked' }],
+) {
+    my ($type, $data) = @$legacy;
     my $tmp = tempdir(CLEANUP => 1);
     mkdir "$tmp/config" or die $!;
     mkdir "$tmp/state", 0700 or die $!;
-    my %active = map { $_ => 'active' }
-        qw(nut.target nut-driver.target nut-driver-enumerator.service nut-server.service nut-monitor.service);
-    my %enabled = map { $_ => 'enabled' } keys %active;
+    open my $conf, '>', "$tmp/config/ups.conf" or die $!;
+    print {$conf} "[rack]\ndriver = usbhid-ups\nport = auto\n";
+    close $conf or die $!;
+    my $service_calls = 0;
     my $manager = PVE::PVEMods::UPS::Manager->new(
         config_dir => "$tmp/config", state_dir => "$tmp/state",
-        systemctl => sub {
-            my ($action, @args) = @_;
-            my $unit = $args[-1];
-            return $enabled{$unit} if $action eq 'show' && $args[0] eq '--property=UnitFileState';
-            $active{$unit} = 'inactive' if $action eq 'stop';
-            $active{$unit} = 'active' if $action eq 'start' && $unit ne 'nut-driver-enumerator.service';
-            $enabled{$unit} = 'disabled' if $action eq 'disable' || $action eq 'unmask';
-            $enabled{$unit} = 'enabled' if $action eq 'enable';
-            $enabled{$unit} = 'masked' if $action eq 'mask';
-            return '';
-        },
+        systemctl => sub { $service_calls++; return 'loaded'; },
     );
-    return ($manager, $tmp, \%active, \%enabled);
-}
+    my $journal = "$tmp/state/recovery.json";
+    PVE::PVEMods::UPS::Manager::_save_json($journal, { files => {}, $type => $data });
+    open my $in, '<', $journal or die $!;
+    my $original = do { local $/; <$in> };
+    close $in or die $!;
 
-{
-    my ($manager, $tmp, $active, $enabled) = fixture();
-    my %units = map { $_ => { active => 'inactive', enabled => 'disabled' } } keys %$active;
-    PVE::PVEMods::UPS::Manager::_save_json("$tmp/state/recovery.json", { files => {}, setup => { units => \%units } });
-    PVE::PVEMods::UPS::Manager::_save_json("$tmp/state/guided.json", { name => 'legacy' });
-    $manager->recover();
-    is($active->{'nut-monitor.service'}, 'inactive', 'legacy setup recovery restores monitor state');
-    is($enabled->{'nut-server.service'}, 'disabled', 'legacy setup recovery restores boot state');
-    ok(!-e "$tmp/state/recovery.json" && !-e "$tmp/state/guided.json",
-        'legacy setup recovery clears its journal and setup metadata');
-}
-
-{
-    my ($manager, $tmp, $active, $enabled) = fixture();
-    PVE::PVEMods::UPS::Manager::_save_json("$tmp/state/recovery.json",
-        { files => {}, policy => { active => 'inactive', enabled => 'masked' } });
-    $manager->recover();
-    is($active->{'nut-monitor.service'}, 'inactive', 'legacy policy recovery stops the monitor');
-    is($enabled->{'nut-monitor.service'}, 'masked', 'legacy policy recovery restores the mask');
-    ok(!-e "$tmp/state/recovery.json", 'legacy policy recovery clears its journal');
+    ok(!eval { $manager->read_config('ups.conf'); 1 }, "$type recovery blocks configuration reads");
+    like($@, qr/Legacy UPS recovery data.*manually/s, 'reports that manual review is required');
+    ok(!eval { $manager->discard(); 1 }, "$type recovery blocks discarding");
+    ok(!eval { $manager->service_action('nut-monitor.service', 'stop', 1); 1 },
+        "$type recovery blocks service changes");
+    is($service_calls, 0, 'does not invoke systemctl while recovery data exists');
+    open $in, '<', $journal or die $!;
+    is(do { local $/; <$in> }, $original, 'leaves legacy recovery data unchanged');
+    close $in or die $!;
+    unlink $journal or die $!;
+    ok(defined($manager->read_config('ups.conf')->{digest}), 'configuration is accessible after manual removal');
 }
 
 done_testing();

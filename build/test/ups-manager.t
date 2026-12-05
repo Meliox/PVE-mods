@@ -270,7 +270,7 @@ SKIP: {
     # Linux POSIX ACL xattrs contain a version followed by little-endian tag/permissions/ID entries.
     my $acl = pack('V', 2) . join('', map { pack('vvV', @$_) } (
         [0x01, 6, 0xffffffff], # owner
-        [0x02, 4, 65534],      # named user
+        [0x02, 4, $>],         # named user
         [0x04, 4, 0xffffffff], # group
         [0x10, 4, 0xffffffff], # mask
         [0x20, 0, 0xffffffff], # other
