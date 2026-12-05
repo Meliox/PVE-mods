@@ -30,6 +30,7 @@
 #   09 amd ddr5 nvme        issue 331  AMD with a DDR5 spd5118 DIMM
 #   10 raspberry pi 5       issue 102  cpu_thermal, RP1, two NVMe and a PWM fan
 #   11 nct6779 14 drives    issue 153  nct6779 and fourteen drivetemp drives
+#   12 literal UTF-8 °C     regression fixture for configure-time JSON sanitizing
 #
 # Usage: test-lm-sensors.sh
 
@@ -63,6 +64,32 @@ export LM_SENSORS_PAYLOADS="$NODE_INFO_TEST_ROOT/payloads"
 mkdir -p "$LM_SENSORS_PAYLOADS"
 
 rc=0
+
+info "Checking literal UTF-8 degree-symbol sanitizing"
+(
+    CONFD_DIR="$NODE_INFO_TEST_ROOT/etc"
+    mkdir -p "$CONFD_DIR"
+    source "$REPO_DIR/src/modules/node_info/node_info.configure.sh"
+
+    fixture="$LM_SENSORS_FIXTURES/12-literal-utf8-degree-celsius.json"
+    raw="$(< "$fixture")"
+    sanitized="$(sanitize_sensors_output "$raw")"
+    if [[ "$sanitized" == "$raw" ]]; then
+        warn "Configure-time sanitizer fell back to the raw UTF-8 fixture."
+        exit 1
+    fi
+    if [[ "$sanitized" != *"°C"* ]]; then
+        warn "Configure-time sanitizer did not preserve the literal UTF-8 degree symbol."
+        exit 1
+    fi
+
+    counts="$(printf '%s\n' "$sanitized" | detect_sensor_counts)" || exit 1
+    cpu_count="${counts%%$'\t'*}"
+    if [[ "$cpu_count" != 1 ]]; then
+        warn "Expected one detected CPU sensor, got '$cpu_count'."
+        exit 1
+    fi
+) || rc=1
 
 info "Running collector tests"
 prove "$SCRIPT_DIR/lm-sensors.t" "$SCRIPT_DIR/sysfs-sensors.t" || rc=1

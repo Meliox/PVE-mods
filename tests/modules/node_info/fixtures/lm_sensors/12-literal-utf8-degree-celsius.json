@@ -1,0 +1,13 @@
+{
+    "coretemp-isa-0000": {
+        "Adapter": "ISA adapter",
+        "temp1": {
+            "label": "Package id 0",
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 52
+            }
+        }
+    }
+}

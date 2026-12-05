@@ -27,7 +27,7 @@ sanitize_sensors_output() {
     ' | perl -MJSON::PP=decode_json -0777 -ne '
         my $data = eval { decode_json($_) };
         exit 1 if $@;
-        print JSON::PP->new->pretty->encode($data);
+        print JSON::PP->new->utf8->pretty->encode($data);
     ' 2>/dev/null || printf "%s\n" "$input"
 }
 
