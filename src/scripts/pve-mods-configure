@@ -153,7 +153,7 @@ main() {
     echo "Available options (select one):"
     echo -e "  [1] Node Info   $(mod_status "$MOD_NODE_INFO") — sensor readings, GPU stats, UPS, system information"
     echo -e "  [2] Nag Screen  $(mod_status "$MOD_NAG_SCREEN") — remove Proxmox subscription nag screen"
-    echo -e "  [3] OIDC Access Policy $(mod_status "$MOD_OIDC_ACCESS_POLICY") — grant a trusted group console access"
+    echo -e "  [3] OIDC Access Policy $(mod_status "$MOD_OIDC_ACCESS_POLICY") — grant a trusted group console and/or UPS access"
     echo -e "  [4] Auto re-patch on PVE upgrade $(mod_status "$PVE_TRIGGER_ENABLED") — automatically re-apply patches when"
     echo    "                    pve-manager is upgraded"
     echo -e "  [5] Guest Summary $(mod_status "$MOD_GUEST_SUMMARY") — merge VM/LXC CPU and memory pressure graphs"
@@ -209,7 +209,7 @@ main() {
             local _oidc_prev_state="$MOD_OIDC_ACCESS_POLICY"
             section "OIDC Access Policy Configuration"
             oidc_access_policy_configure
-            if [[ -n "$OIDC_ACCESS_POLICY_GROUP" && ( "$OIDC_ACCESS_POLICY_UPGRADE" == "1" || "$OIDC_ACCESS_POLICY_SHELL" == "1" ) ]]; then
+            if [[ -n "$OIDC_ACCESS_POLICY_GROUP" && ( "$OIDC_ACCESS_POLICY_UPGRADE" == "1" || "$OIDC_ACCESS_POLICY_SHELL" == "1" || "$OIDC_ACCESS_POLICY_UPS" == "1" ) ]]; then
                 MOD_OIDC_ACCESS_POLICY=1
                 patching_needed=1
                 # Only an active module can have patches for features that were

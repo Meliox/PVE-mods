@@ -17,6 +17,7 @@ oidc_access_policy_defaults() {
     OIDC_ACCESS_POLICY_GROUP=""
     OIDC_ACCESS_POLICY_UPGRADE=0
     OIDC_ACCESS_POLICY_SHELL=0
+    OIDC_ACCESS_POLICY_UPS=0
 }
 
 _oidc_access_policy_read() {
@@ -30,13 +31,14 @@ oidc_access_policy_load_conf() {
     OIDC_ACCESS_POLICY_GROUP="$(_oidc_access_policy_read group)"
     OIDC_ACCESS_POLICY_UPGRADE="$(_oidc_access_policy_read upgrade)"
     OIDC_ACCESS_POLICY_SHELL="$(_oidc_access_policy_read shell)"
+    OIDC_ACCESS_POLICY_UPS="$(_oidc_access_policy_read ups)"
     return 0
 }
 
 oidc_access_policy_configure() {
     local input
     warn "These features grant root-equivalent access. Only use a group trusted with full node control."
-    echo "Console features require Sys.Console on the node."
+    echo "Console features require Sys.Console; UPS management requires Sys.Modify on the node."
     echo "Choose the shared group explicitly; existing separate group lists are not merged."
     while true; do
         input=$(ask "Trusted Proxmox group (empty disables all features)")
@@ -48,6 +50,7 @@ oidc_access_policy_configure() {
     done
     OIDC_ACCESS_POLICY_UPGRADE=0
     OIDC_ACCESS_POLICY_SHELL=0
+    OIDC_ACCESS_POLICY_UPS=0
     [[ -n "$OIDC_ACCESS_POLICY_GROUP" ]] || return 0
 
     if _oidc_access_policy_ask_yes_no "Enable the node 'Upgrade' console? (Y/N)"; then
@@ -55,6 +58,9 @@ oidc_access_policy_configure() {
     fi
     if _oidc_access_policy_ask_yes_no "Enable passwordless ROOT access to the node 'Shell' tab? (Y/N)"; then
         OIDC_ACCESS_POLICY_SHELL=1
+    fi
+    if _oidc_access_policy_ask_yes_no "Enable UPS management? (Y/N)"; then
+        OIDC_ACCESS_POLICY_UPS=1
     fi
     return 0
 }
@@ -80,5 +86,6 @@ oidc_access_policy_write_conf() {
 group=${OIDC_ACCESS_POLICY_GROUP}
 upgrade=${OIDC_ACCESS_POLICY_UPGRADE}
 shell=${OIDC_ACCESS_POLICY_SHELL}
+ups=${OIDC_ACCESS_POLICY_UPS}
 EOF
 }

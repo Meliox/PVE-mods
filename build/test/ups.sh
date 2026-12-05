@@ -21,7 +21,8 @@ done
 cmp "$WORK/nodes-before" "$WORK/usr/share/perl5/PVE/API2/Nodes.pm"
 cmp "$WORK/js-before" "$WORK/usr/share/pve-manager/js/pvemanagerlib.js"
 node --test "$ROOT/build/test/ups-gui.test.js" "$ROOT/build/test/ups-details.test.js"
-prove "$ROOT/build/test/ups-config.t" "$ROOT/build/test/ups-edit.t" "$ROOT/build/test/ups-manager.t" \
+bash "$ROOT/build/test/oidc-access-configure.sh"
+prove "$ROOT/build/test/oidc-access-policy.t" "$ROOT/build/test/ups-config.t" "$ROOT/build/test/ups-edit.t" "$ROOT/build/test/ups-manager.t" \
     "$ROOT/build/test/ups-status.t" "$ROOT/build/test/ups-legacy-recovery.t"
 
 mkdir -p "$WORK/configure.d" "$WORK/conf.d"

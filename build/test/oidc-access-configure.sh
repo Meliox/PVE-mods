@@ -21,12 +21,13 @@ oidc_access_policy_defaults
 oidc_access_policy_load_conf
 cmp "$OIDC_ACCESS_POLICY_CONF" "$WORK/legacy"
 
-oidc_access_policy_configure <<< $'trusted,other\ntrusted\ny\nn'
+oidc_access_policy_configure <<< $'trusted,other\ntrusted\nn\nn\ny'
 oidc_access_policy_write_conf
 grep -q '^group=trusted$' "$OIDC_ACCESS_POLICY_CONF"
-grep -q '^upgrade=1$' "$OIDC_ACCESS_POLICY_CONF"
+grep -q '^upgrade=0$' "$OIDC_ACCESS_POLICY_CONF"
 grep -q '^shell=0$' "$OIDC_ACCESS_POLICY_CONF"
+grep -q '^ups=1$' "$OIDC_ACCESS_POLICY_CONF"
 ! grep -q '^upgrade_groups=\|^shell_groups=' "$OIDC_ACCESS_POLICY_CONF"
 oidc_access_policy_configure <<< ''
-[[ -z "$OIDC_ACCESS_POLICY_GROUP" && "$OIDC_ACCESS_POLICY_UPGRADE" == 0 && "$OIDC_ACCESS_POLICY_SHELL" == 0 ]]
+[[ -z "$OIDC_ACCESS_POLICY_GROUP" && "$OIDC_ACCESS_POLICY_UPS" == 0 ]]
 echo 'OIDC shared access configuration tests passed.'

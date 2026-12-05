@@ -37,11 +37,12 @@ oidc_access_policy_configure() {
     OIDC_ACCESS_POLICY_GROUP=admins
     OIDC_ACCESS_POLICY_UPGRADE="${OIDC_TEST_UPGRADE:-1}"
     OIDC_ACCESS_POLICY_SHELL="${OIDC_TEST_SHELL:-0}"
+    OIDC_ACCESS_POLICY_UPS="${OIDC_TEST_UPS:-0}"
 }
 oidc_access_policy_write_conf() {
-    printf '[access]\ngroup=%s\nupgrade=%s\nshell=%s\n' \
+    printf '[access]\ngroup=%s\nupgrade=%s\nshell=%s\nups=%s\n' \
         "$OIDC_ACCESS_POLICY_GROUP" "$OIDC_ACCESS_POLICY_UPGRADE" \
-        "$OIDC_ACCESS_POLICY_SHELL" > "$CONFD_DIR/oidc_access_policy.conf"
+        "$OIDC_ACCESS_POLICY_SHELL" "$OIDC_ACCESS_POLICY_UPS" > "$CONFD_DIR/oidc_access_policy.conf"
 }
 guest_summary_defaults() { :; }
 guest_summary_load_conf() { :; }
@@ -212,6 +213,16 @@ grep -q "Refreshing patches" <<< "$output" \
     || fail "enabled OIDC upgrade feature patch was not re-applied"
 grep -q '^oidc_access_policy=1$' "$MAIN_CONF" \
     || fail "reconfigured OIDC Access Policy did not stay enabled"
+
+# UPS access must keep the module enabled even without console patches.
+output="$(OIDC_TEST_UPGRADE=0 OIDC_TEST_UPS=1 run_configure 3)"
+echo "$output"
+grep -q '^oidc_access_policy=1$' "$MAIN_CONF" \
+    || fail "UPS-only OIDC configuration did not stay enabled"
+[[ "$(cat "$TEST_ROOT/usr/share/demo/upgrade")" == expected ]] \
+    || fail "UPS-only OIDC configuration did not remove the upgrade patch"
+grep -q '^ups=1$' "$CONFD_DIR/oidc_access_policy.conf" \
+    || fail "UPS-only access was not saved"
 
 # Do not overwrite a legacy configuration if package migration needs attention.
 sed -i 's/^oidc_access_policy=.*/oidc_console_access=1/' "$MAIN_CONF"

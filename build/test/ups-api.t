@@ -2,6 +2,7 @@ use strict;
 use warnings;
 use Test::More;
 use FindBin;
+use File::Temp qw(tempdir);
 
 use PVE::RESTHandler;
 use PVE::JSONSchema;
@@ -15,6 +16,9 @@ my ($registration) = $nodeinfo =~ /(require PVE::PVEMods::UPS::API;\nPVE::PVEMod
 die "UPS registration is missing from the node API\n" unless defined $registration;
 
 my $api = "$FindBin::Bin/../../src/modules/ups/files/UpsAPI.pm";
+my $policy = "$FindBin::Bin/../../src/modules/oidc_access_policy/files/OIDCAccessPolicy.pm";
+require $policy;
+$INC{'PVE/PVEMods/OIDCAccessPolicy.pm'} = $policy;
 require $api;
 $INC{'PVE/PVEMods/UPS/API.pm'} = $api;
 {
@@ -44,7 +48,7 @@ die "Node index registration is missing\n" unless defined $index_registration;
 my (undef, $index) = PVE::UPS::RouteTest->find_handler('GET', '/', {});
 my $entries = $index->{code}->({ node => 'pve' });
 is_deeply([map { $_->{name} } grep { $_->{name} =~ /^pve-mods-ups/ } @$entries], [
-    qw(pve-mods-ups pve-mods-ups-basic pve-mods-ups-devices pve-mods-ups-scan pve-mods-ups-version
+    qw(pve-mods-ups pve-mods-ups-capability pve-mods-ups-basic pve-mods-ups-devices pve-mods-ups-scan pve-mods-ups-version
        pve-mods-ups-options pve-mods-ups-monitors pve-mods-ups-users pve-mods-ups-services
        pve-mods-ups-pending pve-mods-ups-config pve-mods-ups-credential),
 ], 'node index advertises the same UPS paths');
@@ -96,11 +100,27 @@ for my $method ($read_options, $options) {
 
 {
     package PVE::UPS::TestRPC;
-    sub get_user { return 'admin@pve'; }
+    our $user = 'admin@pve';
+    our $modify = 0;
+    our ($worker, $worker_user);
+    sub get_user { return $user; }
+    sub fork_worker {
+        my ($self, $type, $id, $user, $code) = @_;
+        $worker_user = $user;
+        $worker = $code;
+        return 'UPID:test';
+    }
+    sub check {
+        my ($self, $user, $path, $privileges, $noerr) = @_;
+        die "Unexpected ACL check" unless $user eq $PVE::UPS::TestRPC::user && $path eq '/nodes/pve'
+            && join(',', @$privileges) eq 'Sys.Modify' && $noerr;
+        return $modify;
+    }
 }
 {
     no warnings qw(redefine once);
     local *PVE::RPCEnvironment::get = sub { bless {}, 'PVE::UPS::TestRPC' };
+    local *PVE::PVEMods::OIDCAccessPolicy::allowed = sub { return 0; };
     for my $request (['GET', '/pve-mods-ups-pending'],
                      ['GET', '/pve-mods-ups-config'], ['PUT', '/pve-mods-ups-config'],
                      ['GET', '/pve-mods-ups-basic'], ['PUT', '/pve-mods-ups-basic'], ['GET', '/pve-mods-ups-version'],
@@ -113,8 +133,27 @@ for my $method ($read_options, $options) {
         my (undef, $config_method) = PVE::UPS::RouteTest->find_handler(@$request, {});
         my $ok = eval { $config_method->{code}->({ action => 'discard' }); 1 };
         ok(!$ok, "$request->[0] $request->[1] rejects non-root users");
-        like("$@", qr/Only root\@pam/, 'rejects before accessing configuration');
+        like("$@", qr/NUT management access is not allowed/, 'rejects before accessing configuration');
     }
+}
+
+{
+    no warnings qw(redefine once);
+    local *PVE::RPCEnvironment::get = sub { bless {}, 'PVE::UPS::TestRPC' };
+    my $allowed = 1;
+    local *PVE::PVEMods::OIDCAccessPolicy::allowed = sub { return $allowed; };
+    my (undef, $capability) = PVE::UPS::RouteTest->find_handler('GET', '/pve-mods-ups-capability', {});
+    is_deeply($capability->{permissions}{check}, ['perm', '/nodes/{node}', ['Sys.Audit']],
+        'capability requires node audit permission');
+    eval { PVE::JSONSchema::validate_method_info($capability) };
+    is($@, '', 'capability schema is valid');
+    local $PVE::UPS::TestRPC::modify = 1;
+    is_deeply($capability->{code}->({ node => 'pve' }), { manage => 1 }, 'group and ACL grant management');
+    $PVE::UPS::TestRPC::modify = 0;
+    is_deeply($capability->{code}->({ node => 'pve' }), { manage => 0 }, 'missing node ACL denies management');
+    $PVE::UPS::TestRPC::modify = 1;
+    $allowed = 0;
+    is_deeply($capability->{code}->({ node => 'pve' }), { manage => 0 }, 'policy denial overrides node ACL');
 }
 
 {
@@ -135,6 +174,51 @@ for my $method ($read_options, $options) {
     sub discard { $action = 'discard'; }
     sub apply { $action = 'apply'; }
     sub service_action { $action = 'service'; }
+}
+{
+    no warnings qw(redefine once);
+    local $INC{'PVE/PVEMods/UPS/Manager.pm'} = __FILE__;
+    local *PVE::RPCEnvironment::get = sub { bless {}, 'PVE::UPS::TestRPC' };
+    local *PVE::PVEMods::UPS::Manager::new = sub { bless {}, 'PVE::UPS::TestManager' };
+    local *PVE::PVEMods::OIDCAccessPolicy::allowed = sub {
+        my ($user, $feature) = @_;
+        return $user eq 'admin@pve' && $feature eq 'ups';
+    };
+    my (undef, $pending) = PVE::UPS::RouteTest->find_handler('GET', '/pve-mods-ups-pending', {});
+    is_deeply($pending->{code}->({}), { staged => 1 }, 'allowed group member reaches management');
+}
+{
+    no warnings qw(redefine once);
+    my $dir = tempdir(CLEANUP => 1);
+    local $PVE::PVEMods::OIDCAccessPolicy::main_config = "$dir/main.conf";
+    local $PVE::PVEMods::OIDCAccessPolicy::access_config = "$dir/access.conf";
+    local $PVE::UPS::TestRPC::modify = 1;
+    local *PVE::RPCEnvironment::get = sub { bless {}, 'PVE::UPS::TestRPC' };
+    local *PVE::Cluster::cfs_read_file = sub {
+        return { users => { 'admin@pve' => { enable => 1, groups => { trusted => 1 } } } };
+    };
+    local $INC{'PVE/PVEMods/UPS/Manager.pm'} = __FILE__;
+    local *PVE::PVEMods::UPS::Manager::new = sub { bless {}, 'PVE::UPS::TestManager' };
+    open(my $main, '>', $PVE::PVEMods::OIDCAccessPolicy::main_config) or die $!;
+    print {$main} "[modules]\noidc_access_policy=1\n";
+    close($main) or die $!;
+    open(my $access, '>', $PVE::PVEMods::OIDCAccessPolicy::access_config) or die $!;
+    print {$access} "[access]\ngroup=trusted\nups=1\n";
+    close($access) or die $!;
+    my (undef, $capability) = PVE::UPS::RouteTest->find_handler('GET', '/pve-mods-ups-capability', {});
+    my (undef, $pending) = PVE::UPS::RouteTest->find_handler('GET', '/pve-mods-ups-pending', {});
+    my (undef, $action) = PVE::UPS::RouteTest->find_handler('POST', '/pve-mods-ups-config', {});
+    is_deeply($capability->{code}->({ node => 'pve' }), { manage => 1 }, 'real policy grants capability');
+    is_deeply($pending->{code}->({}), { staged => 1 }, 'real policy grants management');
+    is($action->{code}->({ action => 'discard', confirm => 1 }), 'UPID:test', 'delegated action starts a task');
+    is($PVE::UPS::TestRPC::worker_user, 'admin@pve', 'task retains the authenticated identity');
+    $PVE::UPS::TestRPC::worker->();
+    is($PVE::UPS::TestManager::action, 'discard', 'delegated task executes');
+    open($access, '>', $PVE::PVEMods::OIDCAccessPolicy::access_config) or die $!;
+    print {$access} "[access]\ngroup=trusted\nups=0\n";
+    close($access) or die $!;
+    is_deeply($capability->{code}->({ node => 'pve' }), { manage => 0 }, 'policy revocation updates capability');
+    ok(!eval { $pending->{code}->({}); 1 }, 'policy revocation denies the next management request');
 }
 {
     no warnings qw(redefine once);

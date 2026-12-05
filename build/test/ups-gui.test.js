@@ -5,7 +5,7 @@ const test = require('node:test');
 
 const source = fs.readFileSync(`${__dirname}/../../src/modules/ups/files/PveMods_UPS.js`, 'utf8');
 
-function setup(confirmAnswer = 'yes', user = 'root@pam') {
+function setup(confirmAnswer = 'yes', user = 'root@pam', capability = user === 'root@pam') {
     const definitions = {};
     const requests = [];
     const created = [];
@@ -23,7 +23,13 @@ function setup(confirmAnswer = 'yes', user = 'root@pam') {
         clearInterval: id => timers.delete(id),
         setTimeout: (callback, delay) => { timeouts.set(++timerId, { callback, delay }); return timerId; },
         clearTimeout: id => timeouts.delete(id),
-        Proxmox: { UserName: user, Utils: { API2Request: request => requests.push(request) } },
+        Proxmox: { UserName: user, Utils: { API2Request: request => {
+            if (request.url.endsWith('/pve-mods-ups-capability') && capability !== null) {
+                request.success({ result: { data: { manage: capability } } });
+            } else {
+                requests.push(request);
+            }
+        } } },
         Ext: {
             ClassManager: { get: name => definitions[name] },
             define: (name, definition) => { definitions[name] = definition; },
@@ -149,7 +155,16 @@ function setup(confirmAnswer = 'yes', user = 'root@pam') {
         },
     };
     vm.runInNewContext(source, context);
-    const panel = { nodename: 'node 1', isVisible: () => true, callParent() {} };
+    const panel = { nodename: 'node 1', isVisible: () => true, callParent() {},
+        down(selector) {
+            const item = [...this.columns, ...this.tbar].find(entry => entry.itemId === selector.slice(1));
+            if (item) {
+                item.setDisabled = value => { item.disabled = value; };
+                item.setHidden = value => { item.hidden = value; };
+            }
+            return item;
+        },
+    };
     definitions['PVE.node.PVEModsUPS'].initComponent.call(panel);
     const runTimeouts = () => {
         const scheduled = [...timeouts.values()];
@@ -205,9 +220,41 @@ test('configuration stays visible but disabled for non-root users', () => {
     panel.listeners.afterrender();
     assert.equal(requests.length, 1);
     assert.equal(requests[0].url, '/nodes/node%201/pve-mods-ups');
-    assert.equal(timers.size, 1);
+    assert.equal(timers.size, 2);
     panel.listeners.destroy();
-    assert.equal(setup().panel.tbar[0].disabled, false);
+    const root = setup();
+    assert.equal(root.panel.tbar[0].disabled, true);
+    root.panel.listeners.afterrender();
+    assert.equal(root.panel.tbar[0].disabled, false);
+});
+
+test('delegated capability controls management and is revoked on failure', () => {
+    const { panel, requests, timers } = setup('yes', 'operator@oidc', null);
+    panel.listeners.afterrender();
+    assert.equal(panel.tbar[0].disabled, true);
+    const capability = requests[1];
+    assert.equal(capability.url, '/nodes/node%201/pve-mods-ups-capability');
+    capability.success({ result: { data: { manage: 1 } } });
+    assert.equal(panel.tbar[0].disabled, false);
+    assert.equal(panel.columns[0].hidden, false);
+    assert.equal(requests[2].url, '/nodes/node%201/pve-mods-ups-services');
+    [...timers.values()].find(timer => timer.interval === 30000).callback();
+    requests[3].failure({ message: 'access <failed>' });
+    assert.equal(panel.tbar[0].disabled, true);
+    assert.equal(panel.columns[0].hidden, true);
+    assert.equal(panel.tbar[2].text, 'access &lt;failed&gt;');
+    requests[2].success({ result: { data: { units: [] } } });
+    assert.equal(requests.length, 4, 'ignores stale overall-status response');
+});
+
+test('ignores a stale capability response after hiding', () => {
+    const { panel, requests } = setup('yes', 'operator@oidc', null);
+    panel.listeners.afterrender();
+    panel.listeners.hide();
+    requests[1].success({ result: { data: { manage: 1 } } });
+    assert.equal(panel.tbar[0].disabled, true);
+    assert.equal(panel.columns[0].hidden, true);
+    assert.equal(requests.length, 2);
 });
 
 test('basic configuration stages edits to existing settings and protects drafts', () => {
