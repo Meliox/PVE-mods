@@ -1,4 +1,4 @@
-pve-mods (3.0.0) stable; urgency=low
+pve-mods (2.3.0) stable; urgency=low
 
   * 1908691 docs(node_info): document IT8613E fan sensor support (#511) by @Meliox
   * 27bc893 fix(node_info): move CPU sensor count next to name (#508) by @Meliox
@@ -14,7 +14,7 @@ pve-mods (3.0.0) stable; urgency=low
   * 9955626 feat(node_info): show UPS details in a live sorted grid (#490) by @Meliox
   * de67e48 fix(configure): avoid false revert failure when enabling a module (#487) by @Meliox
 
- -- github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>  Sat, 05 Dec 2026 12:49:43 +0000
+ -- github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>  Sat, 05 Dec 2026 12:50:16 +0000
 
 pve-mods (2.2.4) stable; urgency=low
 
