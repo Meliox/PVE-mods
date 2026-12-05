@@ -1,8 +1,8 @@
-# oidc_console_access
+# OIDC Access Policy
 
-Allows members of selected Proxmox groups to use the node Upgrade console
-and/or the passwordless root Shell, which Proxmox normally reserves for
-`root@pam`.
+Allows members of a trusted Proxmox group to use selected root-equivalent
+features: the node Upgrade console and passwordless root Shell.
+Each feature is enabled independently.
 
 ## Table of contents
 
@@ -13,11 +13,11 @@ and/or the passwordless root Shell, which Proxmox normally reserves for
 
 | Feature | UI location | Setting |
 |---|---|---|
-| Upgrade console (`pveupgrade --shell`) | Node → Updates → **Upgrade** | `upgrade`, `upgrade_groups` |
-| Passwordless root shell | Node → **Shell** | `shell`, `shell_groups` |
+| Upgrade console (`pveupgrade --shell`) | Node → Updates → **Upgrade** | `upgrade` |
+| Passwordless root shell | Node → **Shell** | `shell` |
 
-Each feature is controlled independently. Members must also have the
-`Sys.Console` privilege on `/nodes/<node>`.
+All enabled features use the same `group`. Users also need `Sys.Console`
+on `/nodes/<node>`.
 
 <p align="center"><img src="images/oidc-upgrade.png" alt="Node Updates tab with the Upgrade console button"></p>
 
@@ -25,40 +25,46 @@ Each feature is controlled independently. Members must also have the
 
 ## Security
 
-- Both features grant root-level access. The Upgrade console can open a root
-  shell after running the upgrade; the Shell tab provides a passwordless root
-  shell directly.
-- Only include users you trust with full control of the node, and keep these
-  groups narrowly scoped.
+- Both features grant root-equivalent access. The Upgrade console can open
+  a root shell; the Shell tab provides one directly.
+- Only include users you trust with full control of the node, and keep the
+  group narrowly scoped.
 - The checks apply only to enabled, non-expired Proxmox users who belong to a
   configured group. API tokens do not qualify. Other shell commands retain
   Proxmox's normal `root@pam` restriction.
-- Setting a feature flag to `0` denies access immediately, even if its patch is
-  still installed. Its patch may remain installed until patches are reapplied.
+- Disabling a feature or the module denies new delegated requests immediately.
+  Running tasks are not cancelled. A console patch may remain installed until
+  patches are reapplied.
 
 ## Configuration
 
-Use the `pve-mods-configure` bash script to choose whether to enable each
-feature, then enter the allowed Proxmox groups. Leave a group's field empty to
-disable that feature. The module is enabled when at least one feature has a
-non-empty group list.
+Use `pve-mods-configure` on each node to enter the trusted Proxmox group and
+choose which features to enable. An empty group disables delegated access.
 
 The script stores the settings in
-`/etc/pve-mods/conf.d/oidc_console_access.conf`, using this format:
+`/etc/pve-mods/conf.d/oidc_access_policy.conf`, using this format:
 
 ```ini
 [access]
+group=pve-admins-authentik
 upgrade=1
-upgrade_groups=pve-admins-authentik
 shell=0
-shell_groups=
 ```
 
-The `upgrade` and `shell` flags control whether the matching patches are
-applied and are checked on each request. Setting a flag to `0` denies access
-immediately, even if its patch is still installed. Its patch may remain
-installed until patches are reapplied. The group lists contain comma-separated
-Proxmox group names.
+The `upgrade` and `shell` flags are checked on each request and also control
+their patches. `group` contains one Proxmox group name.
+Existing configurations using separate `upgrade_groups` and
+`shell_groups` retain their console behavior until reconfigured.
+Reconfiguration requires explicitly selecting the shared
+group and features; the old lists are not merged.
+
+On package upgrade, the former `oidc_console_access` module state and policy
+are migrated to `oidc_access_policy`. The old policy file is retained. If both
+module keys exist or the new policy differs from both the old policy and the
+packaged default, migration stops and reports the conflict instead of
+overwriting settings. After resolving the conflict, rerun
+`/usr/lib/pve-mods/migrate-oidc-access.sh`, then
+`/usr/lib/pve-mods/apply-patches.sh` as root.
 
 An OIDC-synced group name includes the realm suffix. For example, provider
 group `pve-admins` synced through realm `authentik` becomes
@@ -90,18 +96,19 @@ pveum group add upgraders
 pveum user modify <user>@<realm> --groups upgraders
 ```
 
-Use the corresponding group name in `upgrade_groups` and/or `shell_groups`.
+Use the corresponding group name in `group`.
 Do not use this method with `groups-overwrite` enabled, as the manual
 membership will be removed at the next login.
 
 ## Required Proxmox permissions
 
-This module lifts the `root@pam` restriction; it does not grant Proxmox ACLs.
-Give the selected group `Sys.Console` on the node, for example:
+This module lifts selected `root@pam` restrictions; it does not grant Proxmox
+ACLs. Give the group the required privileges on each node, for example:
 
 ```sh
 pveum acl modify /nodes/<node> --groups pve-admins-authentik --roles PVEAdmin
 ```
 
 Use `/` instead of `/nodes/<node>` to apply the ACL to all nodes. The
-`Administrator` and `PVEAdmin` roles include `Sys.Console`.
+`Administrator` and `PVEAdmin` roles include `Sys.Console`. Grant only
+privileges appropriate for the enabled features.

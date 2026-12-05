@@ -1,0 +1,26 @@
+--- a/usr/share/perl5/PVE/API2/Nodes.pm
++++ b/usr/share/perl5/PVE/API2/Nodes.pm
+@@ -1215,6 +1215,9 @@
+         } else {
+             $cmd = ['/bin/login', '-f', 'root'];
+         }
++    } elsif (pvemods_shell_allowed($user) && (!defined($shellcmd) || $shellcmd eq 'login')) {
++        # SSH already logs us in as root, and we must not nest login (see above)
++        $cmd = $is_ssh_tunneling ? [] : ['/bin/login', '-f', 'root'];
+     } else {
+         # non-root must always login for now, we do not have a superuser role!
+         $cmd = ['/bin/login'];
+@@ -1223,5 +1226,12 @@
+     return $is_ssh_tunneling ? [$tunnel_cmd->@*, $cmd->@*] : $cmd;
+ }
+-
++
++# pve-mods oidc_access_policy: lets trusted users use the root shell without a login prompt
++sub pvemods_shell_allowed {
++    my ($userid) = @_;
++    require PVE::PVEMods::OIDCAccessPolicy;
++    return PVE::PVEMods::OIDCAccessPolicy::allowed($userid, 'shell');
++}
++
+ my $get_vnc_connection_info = sub {
+     my $node = shift;

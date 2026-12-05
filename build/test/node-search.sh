@@ -37,7 +37,7 @@ echo 'Node Search forward/reapply/reverse tests passed.'
 
 mkdir -p "$WORK/configure.d" "$WORK/conf.d"
 cp "$ROOT/src/modules/node_search/node_search.configure.sh" "$WORK/configure.d/node_search.sh"
-for mod in node_info nag_screen oidc_console_access guest_summary ups; do
+for mod in node_info nag_screen oidc_access_policy guest_summary ups; do
     printf '%s_defaults() { :; }\n%s_load_conf() { :; }\n' "$mod" "$mod" > "$WORK/configure.d/$mod.sh"
 done
 export PVE_MODs_CONFIGURE_D="$WORK/configure.d"
@@ -46,7 +46,7 @@ source "$WORK/configure-functions.sh"
 CONF_FILE="$WORK/pve-mods.conf"
 CONFD_DIR="$WORK/conf.d"
 NODE_SEARCH_CONF="$CONFD_DIR/node_search.conf"
-MOD_NODE_INFO=1; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=1; MOD_GUEST_SUMMARY=0; MOD_NODE_SEARCH=1; MOD_UPS=1; PVE_TRIGGER_ENABLED=1
+MOD_NODE_INFO=1; MOD_NAG_SCREEN=0; MOD_OIDC_ACCESS_POLICY=1; MOD_GUEST_SUMMARY=0; MOD_NODE_SEARCH=1; MOD_UPS=1; PVE_TRIGGER_ENABLED=1
 write_main_conf
 MOD_NODE_SEARCH=0
 _load_main_conf
@@ -70,7 +70,7 @@ _load_main_conf
 [[ "$MOD_NODE_SEARCH/$MOD_GUEST_SUMMARY" == "1/0" ]]
 main <<< 4 > "$WORK/menu-other"
 _load_main_conf
-[[ "$MOD_NODE_INFO/$MOD_OIDC_CONSOLE_ACCESS/$MOD_GUEST_SUMMARY/$MOD_NODE_SEARCH/$MOD_UPS/$PVE_TRIGGER_ENABLED" == "1/1/0/1/1/0" ]]
+[[ "$MOD_NODE_INFO/$MOD_OIDC_ACCESS_POLICY/$MOD_GUEST_SUMMARY/$MOD_NODE_SEARCH/$MOD_UPS/$PVE_TRIGGER_ENABLED" == "1/1/0/1/1/0" ]]
 printf 'revert:node_search\napply:node_search\n' > "$WORK/expected-actions"
 cmp "$WORK/actions" "$WORK/expected-actions"
 echo 'Independent Node Search configuration tests passed.'

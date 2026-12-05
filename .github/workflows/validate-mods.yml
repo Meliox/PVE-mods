@@ -46,6 +46,14 @@ jobs:
       - name: Test configure patch flow
         run: bash build/test/test-configure-patch-flow.sh
 
+      - name: Test OIDC access policy migration
+        run: bash build/test/oidc-access-migration.sh
+
+      - name: Test OIDC access policy and configuration
+        run: |
+          prove build/test/oidc-access-policy.t
+          bash build/test/oidc-access-configure.sh
+
       - name: Test Intel GPU permission lifecycle
         run: bash build/test/test-intel-permissions.sh
 
