@@ -16,7 +16,7 @@ In `standalone` and `netserver` modes, it lists locally served UPS devices using
 
 <p align="center"><img src="images/ups-status.png" alt="UPS status view with simulated readings"></p>
 
-For `root@pam`, **Overall status** checks required services, UPS reachability
+For users allowed to manage UPS, **Overall status** checks required services, UPS reachability
 and whether node shutdown is configured. It is a point-in-time indication, not
 proof that monitoring or shutdown will work: monitor authentication and
 battery health are not checked.
@@ -28,6 +28,12 @@ battery health are not checked.
 | `nut-client`, `nut-server` | NUT tools, monitoring and server. |
 | `nut-scanner` | Optional USB discovery. |
 | `Sys.Audit` | View UPS status on the selected node. |
+| `root@pam` or delegated access | Manage UPS configuration and services. |
+
+Delegated management requires the OIDC Access Policy mod, its UPS feature and
+a trusted group, plus `Sys.Modify` on the selected node. See
+[OIDC Access Policy](../oidc_access_policy/readme.md). Managing UPS is
+root-equivalent: it exposes credentials and can configure commands run by NUT.
 
 Enable the module on each node with `pve-mods-configure`. It offers to install
 missing NUT packages; declining or an installation failure leaves the module
@@ -42,7 +48,7 @@ binaries, which may differ from running daemons.
 
 ## Getting started
 
-1. Open **Node > UPS > Configuration** as `root@pam` and select the NUT mode
+1. Open **Node > UPS > Configuration** as `root@pam` or an authorized user and select the NUT mode
    on **Common**.
 2. In `standalone` or `netserver` mode, enter the device on **UPS device**, or
    use **Scan USB** and select a result. In `netclient` mode, configure the

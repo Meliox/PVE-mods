@@ -33,7 +33,7 @@ sub _section {
 sub allowed {
     my ($user, $feature) = @_;
     die "Unsupported access policy feature\n"
-        unless defined($feature) && $feature =~ /\A(?:upgrade|shell)\z/;
+        unless defined($feature) && $feature =~ /\A(?:upgrade|shell|ups)\z/;
     return 0 if !defined($user) || $user =~ /!/;
     my $modules = _section($main_config, 'modules');
     return 0 unless $modules && ($modules->{oidc_access_policy} // '') eq '1';
@@ -47,7 +47,7 @@ sub allowed {
             unless $group =~ /\A[A-Za-z0-9._-]+\z/;
         @groups = ($group);
     } else {
-        my $legacy = $access->{"${feature}_groups"} // '';
+        my $legacy = $feature eq 'ups' ? '' : ($access->{"${feature}_groups"} // '');
         @groups = grep { length($_) } split(/[\s,]+/, $legacy);
     }
     return 0 unless @groups;

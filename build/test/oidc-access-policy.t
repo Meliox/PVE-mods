@@ -44,30 +44,32 @@ sub access_config {
     write_file($PVE::PVEMods::OIDCAccessPolicy::access_config, "[access]\n$_[0]");
 }
 
-ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'upgrade'), 'missing policy denies access');
+ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'ups'), 'missing policy denies access');
 main_config(1);
-access_config("group=trusted\nupgrade=1\nshell=0\n");
+access_config("group=trusted\nupgrade=1\nshell=0\nups=1\n");
+ok(PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'ups'), 'trusted enabled user may manage UPS');
 ok(PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'upgrade'), 'shared group can use enabled console');
 ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'shell'), 'feature switches are independent');
 for my $user ('disabled@oidc', 'expired@oidc', 'other@oidc', 'admin@oidc!token') {
-    ok(!PVE::PVEMods::OIDCAccessPolicy::allowed($user, 'upgrade'), "$user is denied");
+    ok(!PVE::PVEMods::OIDCAccessPolicy::allowed($user, 'ups'), "$user is denied");
 }
-access_config("group=other\nupgrade=1\nshell=1\n");
-ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'upgrade'), 'group changes take effect immediately');
+access_config("group=other\nupgrade=1\nshell=1\nups=1\n");
+ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'ups'), 'group changes take effect immediately');
 main_config(0);
-ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('other@oidc', 'upgrade'), 'disabled module denies access');
+ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('other@oidc', 'ups'), 'disabled module denies access');
 main_config(2);
-ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('other@oidc', 'upgrade'), 'incompatible module denies access');
+ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('other@oidc', 'ups'), 'incompatible module denies access');
 main_config(1);
 access_config("upgrade=1\nupgrade_groups=old_upgrade\nshell=1\nshell_groups=other\n");
 ok(PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'upgrade'), 'legacy upgrade group remains effective');
 ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'shell'), 'legacy shell group is not merged');
+ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'ups'), 'legacy configuration never grants UPS access');
 access_config("group=\nupgrade=1\nupgrade_groups=old_upgrade\n");
 ok(!PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'upgrade'), 'explicit empty shared group disables legacy fallback');
-access_config("group=trusted\ngroup=other\nupgrade=1\n");
-ok(!eval { PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'upgrade'); 1 }, 'duplicate keys fail closed');
+access_config("group=trusted\ngroup=other\nups=1\n");
+ok(!eval { PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'ups'); 1 }, 'duplicate keys fail closed');
 like($@, qr/Duplicate access policy key group/, 'malformed policy is reported');
-access_config("group=trusted,other\nupgrade=1\n");
-ok(!eval { PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'upgrade'); 1 }, 'multiple shared groups are rejected');
+access_config("group=trusted,other\nups=1\n");
+ok(!eval { PVE::PVEMods::OIDCAccessPolicy::allowed('admin@oidc', 'ups'); 1 }, 'multiple shared groups are rejected');
 like($@, qr/Invalid trusted Proxmox group/, 'invalid group is reported');
 done_testing();

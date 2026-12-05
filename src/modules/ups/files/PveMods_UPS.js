@@ -282,8 +282,10 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
             let busy = false;
             let rows = [];
             const message = Ext.create('Ext.toolbar.TextItem', { text: '' });
+            const accessMessage = Ext.create('Ext.toolbar.TextItem', { text: '' });
             let overallStatus = { active: undefined, issues: [] };
             let listIssue;
+            let canManage = false;
             const setOverallStatus = data => {
                 overallStatus = data;
                 if (me.rendered) { me.getView().refresh(); }
@@ -293,7 +295,7 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
             let overallBusy = false;
             let overallGeneration = 0;
             const refreshOverall = function () {
-                if (Proxmox.UserName !== 'root@pam' || overallBusy || me.destroyed || !me.isVisible(true)) { return; }
+                if (!canManage || overallBusy || me.destroyed || !me.isVisible(true)) { return; }
                 overallBusy = true;
                 const generation = ++overallGeneration;
                 const complete = () => { if (generation === overallGeneration) { overallBusy = false; } };
@@ -311,6 +313,43 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
                                 `${gettext('Services')}: ${response.message || gettext('Request failed')}`);
                         }
                     },
+                });
+            };
+
+            let capabilityGeneration = 0;
+            let capabilityBusy = false;
+            const refreshCapability = function () {
+                if (capabilityBusy || me.destroyed || !me.isVisible(true)) { return; }
+                capabilityBusy = true;
+                const generation = ++capabilityGeneration;
+                const finish = function (allowed, error) {
+                    if (me.destroyed || generation !== capabilityGeneration) { return; }
+                    capabilityBusy = false;
+                    canManage = allowed;
+                    me.down('#pve-mods-ups-config').setDisabled(!allowed);
+                    me.down('#pve-mods-ups-overall').setHidden(!allowed);
+                    accessMessage.setText(text(error || ''));
+                    if (allowed) {
+                        refreshOverall();
+                    } else {
+                        overallGeneration++;
+                        overallBusy = false;
+                        overallCheck.cancel();
+                        setOverallStatus({ active: undefined, issues: [] });
+                    }
+                };
+                Proxmox.Utils.API2Request({
+                    url: `/nodes/${encodeURIComponent(me.nodename)}/pve-mods-ups-capability`,
+                    method: 'GET',
+                    success: function (response) {
+                        const value = response.result?.data?.manage;
+                        if (![true, false, 0, 1].includes(value)) {
+                            finish(false, gettext('Invalid UPS access response'));
+                            return;
+                        }
+                        finish(value === true || value === 1);
+                    },
+                    failure: response => finish(false, response.message || gettext('Unable to check UPS access')),
                 });
             };
 
@@ -365,9 +404,9 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
                 if (!timer) {
                     timer = setInterval(refresh, 3000);
                 }
-                if (!overallTimer && Proxmox.UserName === 'root@pam') {
-                    refreshOverall();
-                    overallTimer = setInterval(refreshOverall, 30000);
+                if (!overallTimer) {
+                    refreshCapability();
+                    overallTimer = setInterval(refreshCapability, 30000);
                 }
             };
             const stop = function () {
@@ -382,6 +421,11 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
                 overallGeneration++;
                 overallBusy = false;
                 overallCheck.cancel();
+                capabilityGeneration++;
+                capabilityBusy = false;
+                canManage = false;
+                me.down('#pve-mods-ups-config')?.setDisabled(true);
+                me.down('#pve-mods-ups-overall')?.setHidden(true);
             };
 
             Ext.apply(me, {
@@ -389,7 +433,8 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
                 columns: [
                     {
                         header: gettext('Overall status'), width: 110, minWidth: 110, align: 'center',
-                        hidden: Proxmox.UserName !== 'root@pam',
+                        itemId: 'pve-mods-ups-overall',
+                        hidden: true,
                         renderer: function (value, meta) {
                             const active = listIssue && overallStatus.active !== false ? undefined : overallStatus.active;
                             const description = [
@@ -420,12 +465,14 @@ if (!Ext.ClassManager.get('PVE.node.PVEModsUPS')) {
                     {
                         text: gettext('Configuration'),
                         iconCls: 'fa fa-cog',
-                        disabled: Proxmox.UserName !== 'root@pam',
+                        itemId: 'pve-mods-ups-config',
+                        disabled: true,
                         handler: function () {
                             Ext.create('PVE.node.PVEModsUPSBasic', { nodename: me.nodename }).show();
                         },
                     },
                     message,
+                    accessMessage,
                 ],
                 listeners: {
                     afterrender: start,

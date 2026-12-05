@@ -21,12 +21,13 @@ done
 cmp "$WORK/nodes-before" "$WORK/usr/share/perl5/PVE/API2/Nodes.pm"
 cmp "$WORK/js-before" "$WORK/usr/share/pve-manager/js/pvemanagerlib.js"
 node --test "$ROOT/build/test/ups-gui.test.js" "$ROOT/build/test/ups-details.test.js"
-prove "$ROOT/build/test/ups-config.t" "$ROOT/build/test/ups-edit.t" "$ROOT/build/test/ups-manager.t" \
+bash "$ROOT/build/test/oidc-access-configure.sh"
+prove "$ROOT/build/test/oidc-access-policy.t" "$ROOT/build/test/ups-config.t" "$ROOT/build/test/ups-edit.t" "$ROOT/build/test/ups-manager.t" \
     "$ROOT/build/test/ups-status.t" "$ROOT/build/test/ups-legacy-recovery.t"
 
 mkdir -p "$WORK/configure.d" "$WORK/conf.d"
 cp "$ROOT/src/modules/ups/ups.configure.sh" "$WORK/configure.d/ups.sh"
-for mod in node_info nag_screen oidc_console_access guest_summary node_search; do
+for mod in node_info nag_screen oidc_access_policy guest_summary node_search; do
     printf '%s_defaults() { :; }\n%s_load_conf() { :; }\n' "$mod" "$mod" > "$WORK/configure.d/$mod.sh"
 done
 export PVE_MODs_CONFIGURE_D="$WORK/configure.d"
@@ -42,7 +43,7 @@ REVERT_PATCHES="$WORK/revert.sh"
 printf '#!/bin/bash\nprintf "apply:%%s\\n" "$1" >> "%s"\n' "$WORK/actions" > "$APPLY_PATCHES"
 printf '#!/bin/bash\nprintf "revert:%%s\\n" "$1" >> "%s"\n' "$WORK/actions" > "$REVERT_PATCHES"
 chmod +x "$APPLY_PATCHES" "$REVERT_PATCHES"
-MOD_NODE_INFO=1; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=0; MOD_GUEST_SUMMARY=0
+MOD_NODE_INFO=1; MOD_NAG_SCREEN=0; MOD_OIDC_ACCESS_POLICY=0; MOD_GUEST_SUMMARY=0
 MOD_NODE_SEARCH=1; MOD_UPS=0; PVE_TRIGGER_ENABLED=0
 write_main_conf
 (

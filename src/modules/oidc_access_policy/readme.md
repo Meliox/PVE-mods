@@ -1,7 +1,7 @@
 # OIDC Access Policy
 
 Allows members of a trusted Proxmox group to use selected root-equivalent
-features: the node Upgrade console and passwordless root Shell.
+features: the node Upgrade console, passwordless root Shell, and UPS management.
 Each feature is enabled independently.
 
 ## Table of contents
@@ -15,9 +15,11 @@ Each feature is enabled independently.
 |---|---|---|
 | Upgrade console (`pveupgrade --shell`) | Node → Updates → **Upgrade** | `upgrade` |
 | Passwordless root shell | Node → **Shell** | `shell` |
+| UPS management | Node → UPS → **Configuration** | `ups` |
 
-All enabled features use the same `group`. Users also need `Sys.Console`
-on `/nodes/<node>`.
+All enabled features use the same `group`. Console users also need
+`Sys.Console`, and UPS managers need `Sys.Modify`, on `/nodes/<node>`.
+UPS status viewing separately requires `Sys.Audit`.
 
 <p align="center"><img src="images/oidc-upgrade.png" alt="Node Updates tab with the Upgrade console button"></p>
 
@@ -25,8 +27,9 @@ on `/nodes/<node>`.
 
 ## Security
 
-- Both features grant root-equivalent access. The Upgrade console can open
-  a root shell; the Shell tab provides one directly.
+- All three features grant root-equivalent access. The Upgrade console can open
+  a root shell; the Shell tab provides one directly. UPS management exposes
+  NUT credentials and permits configuration of commands run by NUT.
 - Only include users you trust with full control of the node, and keep the
   group narrowly scoped.
 - The checks apply only to enabled, non-expired Proxmox users who belong to a
@@ -40,6 +43,8 @@ on `/nodes/<node>`.
 
 Use `pve-mods-configure` on each node to enter the trusted Proxmox group and
 choose which features to enable. An empty group disables delegated access.
+UPS management can be enabled without enabling either console feature; the UPS
+mod must also be enabled.
 
 The script stores the settings in
 `/etc/pve-mods/conf.d/oidc_access_policy.conf`, using this format:
@@ -49,13 +54,14 @@ The script stores the settings in
 group=pve-admins-authentik
 upgrade=1
 shell=0
+ups=1
 ```
 
-The `upgrade` and `shell` flags are checked on each request and also control
-their patches. `group` contains one Proxmox group name.
+The `upgrade`, `shell` and `ups` flags are checked on each request. The console
+flags also control their patches. `group` contains one Proxmox group name.
 Existing configurations using separate `upgrade_groups` and
-`shell_groups` retain their console behavior until reconfigured.
-Reconfiguration requires explicitly selecting the shared
+`shell_groups` retain their console behavior until reconfigured; they do not
+grant UPS access. Reconfiguration requires explicitly selecting the shared
 group and features; the old lists are not merged.
 
 On package upgrade, the former `oidc_console_access` module state and policy
@@ -110,5 +116,5 @@ pveum acl modify /nodes/<node> --groups pve-admins-authentik --roles PVEAdmin
 ```
 
 Use `/` instead of `/nodes/<node>` to apply the ACL to all nodes. The
-`Administrator` and `PVEAdmin` roles include `Sys.Console`. Grant only
-privileges appropriate for the enabled features.
+`Administrator` and `PVEAdmin` roles include `Sys.Console`, `Sys.Modify`
+and `Sys.Audit`. Grant only privileges appropriate for the enabled features.

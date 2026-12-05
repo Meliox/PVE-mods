@@ -39,15 +39,41 @@ sub register {
     });
 
     my $pve_mods_nut_files = [qw(nut.conf ups.conf upsd.conf upsd.users upsmon.conf upssched.conf)];
+    my $pve_mods_ups_allowed = sub {
+        my ($user) = @_;
+        return 1 if $user eq 'root@pam';
+        require PVE::PVEMods::OIDCAccessPolicy;
+        return PVE::PVEMods::OIDCAccessPolicy::allowed($user, 'ups');
+    };
     my $pve_mods_nut_manager = sub {
         my $user = PVE::RPCEnvironment::get()->get_user();
-        raise_perm_exc('Only root@pam may manage NUT configuration') if $user ne 'root@pam';
+        raise_perm_exc('NUT management access is not allowed') unless $pve_mods_ups_allowed->($user);
         require PVE::PVEMods::UPS::Manager;
         return PVE::PVEMods::UPS::Manager->new(
             config_dir => '/etc/nut',
             state_dir => '/var/lib/pve-mods/ups',
         );
     };
+
+    $class->register_method({
+        name => 'pve_mods_ups_capability',
+        path => 'pve-mods-ups-capability',
+        method => 'GET',
+        protected => 1,
+        proxyto => 'node',
+        permissions => { check => ['perm', '/nodes/{node}', ['Sys.Audit']] },
+        description => 'Check whether the current user can manage NUT on this node.',
+        parameters => { additionalProperties => 0, properties => { node => get_standard_option('pve-node') } },
+        returns => { type => 'object', properties => { manage => { type => 'boolean' } } },
+        code => sub {
+            my ($param) = @_;
+            my $rpcenv = PVE::RPCEnvironment::get();
+            my $user = $rpcenv->get_user();
+            my $allowed = $pve_mods_ups_allowed->($user)
+                && $rpcenv->check($user, "/nodes/$param->{node}", ['Sys.Modify'], 1);
+            return { manage => $allowed ? 1 : 0 };
+        },
+    });
 
     $class->register_method({
         name => 'pve_mods_ups_pending',
@@ -474,6 +500,7 @@ sub register {
 sub index_entries {
     return map { { name => $_ } } qw(
         pve-mods-ups
+        pve-mods-ups-capability
         pve-mods-ups-basic
         pve-mods-ups-devices
         pve-mods-ups-scan
