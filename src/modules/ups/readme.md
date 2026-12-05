@@ -7,12 +7,12 @@ monitor connections.
 ## Features
 
 - Displays UPS status, battery charge, runtime, load and power when reported.
-  Double-click a UPS to view all reported properties.
+  Double-click a UPS to view the supported reported properties.
 - Configures NUT files through guided tabs or an Advanced editor.
 - Automatically stages valid edits; **Apply staged changes** applies them.
 - Shows NUT service status and apply progress in a Proxmox task viewer.
 
-In `standalone` and `netserver` modes, it lists locally served UPS devices using recognized USB drivers with `port=auto` or serial drivers with a `/dev/` port. In `netclient` mode, it lists live `MONITOR` connections. Network and simulated drivers are not listed as local devices. Unreachable devices are shown as **Unavailable**. The `node_info` UPS summary is configured separately.
+In `standalone` and `netserver` modes, it lists locally served UPS devices using recognized USB drivers with `port=auto` or serial drivers with a `/dev/` port. In `netclient` mode, it queries UPS systems from the live `MONITOR` configuration; this does not verify active monitor sessions. Network and simulated drivers are not listed as local devices. Unreachable devices are shown as **Unavailable**. The `node_info` UPS summary is configured separately.
 
 <p align="center"><img src="images/ups-status.png" alt="UPS status view with simulated readings"></p>
 
@@ -32,7 +32,8 @@ battery health are not checked.
 Enable the module on each node with `pve-mods-configure`. It offers to install
 missing NUT packages; declining or an installation failure leaves the module
 disabled. Installing packages can start NUT services. Enabling, disabling or
-reapplying the module restarts `pvedaemon` and `pveproxy`.
+reapplying the module requests a reload or restart of `pveproxy` and schedules
+a deferred reload or restart of `pvedaemon`. Failures produce a warning.
 
 NUT 2.8.4 is the tested version. If either installed tool is untested or its
 version cannot be read, applying requires confirmation. The warning shows the
@@ -61,12 +62,13 @@ to the remote NUT server and matching monitor credentials.
 
 The screenshots show simulated data.
 
-Valid edits are staged after a short pause; Advanced edits stage when the editor
-loses focus. Staging does not change live NUT files. Invalid edits and staging
-errors remain unstaged. **Apply staged changes** applies *all* staged files,
-not just the current tab. Closing Advanced returns to Configuration and
-discards its text draft and all staged changes after confirmation. A discard
-task runs only when changes are staged.
+Valid guided edits are staged after a short pause; Advanced edits stage when
+the editor loses focus. Staging does not change live NUT files. Invalid guided
+edits and edits rejected during staging remain unstaged. Advanced edits receive
+limited validation, so review their syntax before applying. **Apply staged
+changes** applies *all* staged files, not just the current tab. Closing Advanced
+returns to Configuration and discards its text draft and all staged changes
+after confirmation. A discard task runs only when changes are staged.
 
 | Tab | Settings |
 |-----|----------|
@@ -92,10 +94,15 @@ including the primary role, can allow forced shutdown; limit network exposure.
 **Advanced** edits `nut.conf`, `ups.conf`, `upsd.conf`, `upsd.users`,
 `upsmon.conf` and `upssched.conf` under `/etc/nut/`. It displays complete
 files, including passwords: use a trusted screen and session. Missing files,
-symbolic links, unsupported syntax and external-edit conflicts are reported
-rather than silently overwritten.
+symbolic links and external-edit conflicts are reported rather than silently
+overwritten. The guided forms report syntax they cannot safely handle; Advanced
+does not validate all NUT syntax.
 
 ## Safety
 
 **Applying changes can interrupt monitoring or cause an immediate node and
 guest shutdown.**
+
+If applying fails, changes may be partially applied and are not rolled back.
+Review the NUT files and services manually. Applying does not start inactive NUT
+services; verify that the required services are running afterward.
