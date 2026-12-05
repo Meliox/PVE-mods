@@ -78,16 +78,23 @@ test("missing result carries previous state through unchanged", () => {
   assert.deepEqual(mergeStatus(previous, undefined), previous);
 });
 
-test("badges reflect status and shorten package names", () => {
+test("badges show passing only for a successful test and shorten package names", () => {
   const failing = mergeStatus(undefined, result("fail"));
   assert.deepEqual(statusBadge(failing), {
     schemaVersion: 1,
     label: "mods test",
-    message: "failing since 2026-11-26",
+    message: "not passing",
     color: "red",
   });
   assert.equal(statusBadge(mergeStatus(undefined, result("pass"))).color, "brightgreen");
-  assert.equal(statusBadge(undefined).message, "unknown");
+  assert.deepEqual(statusBadge(mergeStatus(undefined, result("unavailable"))), {
+    schemaVersion: 1,
+    label: "mods test",
+    message: "not passing",
+    color: "red",
+  });
+  assert.equal(statusBadge(undefined).message, "not passing");
+  assert.equal(statusBadge(undefined).color, "red");
 
   assert.deepEqual(packageBadges(mergeStatus(undefined, result("pass"))), {
     "pve-manager": { schemaVersion: 1, label: "pve-manager", message: "9.2.5-1", color: "blue" },
@@ -132,8 +139,9 @@ test("overall badge summarizes all mods", () => {
   });
   assert.equal(overallBadge([pass, fail, pass]).color, "red");
   assert.equal(overallBadge([pass, fail, pass]).message, "2/3 mods passing");
-  assert.equal(overallBadge([pass, unavailable]).color, "yellow");
+  assert.equal(overallBadge([pass, unavailable]).color, "red");
   assert.equal(overallBadge([]).message, "unknown");
+  assert.equal(overallBadge([]).color, "red");
 });
 
 test("aggregate writes status, badges and report for all known mods", () => {
@@ -158,7 +166,7 @@ test("aggregate writes status, badges and report for all known mods", () => {
     ]);
 
     const badge = JSON.parse(readFileSync(join(dataDir, "badges", "node_info.json"), "utf8"));
-    assert.equal(badge.message, "failing since 2026-11-26");
+    assert.equal(badge.message, "not passing");
     const pkgBadge = JSON.parse(readFileSync(join(dataDir, "badges", "node_info", "pve-manager.json"), "utf8"));
     assert.equal(pkgBadge.message, "unknown");
     const overall = JSON.parse(readFileSync(join(dataDir, "badges", "all.json"), "utf8"));
