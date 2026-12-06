@@ -1,0 +1,244 @@
+{
+    "hp-isa-0000": {
+        "Adapter": "ISA adapter",
+        "pwm1": {
+            "enable": {
+                "quantity": "boolean",
+                "value": 2
+            }
+        }
+    },
+    "nvme-pci-0100": {
+        "Adapter": "PCI adapter",
+        "temp1": {
+            "label": "Composite",
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 35.85
+            },
+            "max": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 80.84999999999999
+            },
+            "min": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": -273.15
+            },
+            "crit": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 81.84999999999999
+            },
+            "alarm": {
+                "quantity": "boolean",
+                "value": 0
+            }
+        },
+        "temp2": {
+            "label": "Sensor 1",
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 35.85
+            },
+            "max": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 65261.85
+            },
+            "min": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": -273.15
+            }
+        },
+        "temp3": {
+            "label": "Sensor 2",
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 38.85
+            },
+            "max": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 65261.85
+            },
+            "min": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": -273.15
+            }
+        }
+    },
+    "coretemp-isa-0000": {
+        "Adapter": "ISA adapter",
+        "temp1": {
+            "label": "Package id 0",
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 37
+            },
+            "max": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 94
+            },
+            "crit": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 100
+            },
+            "crit_alarm": {
+                "quantity": "boolean",
+                "value": 0
+            }
+        },
+        "temp2": {
+            "label": "Core 0",
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 36
+            },
+            "max": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 94
+            },
+            "crit": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 100
+            },
+            "crit_alarm": {
+                "quantity": "boolean",
+                "value": 0
+            }
+        },
+        "temp3": {
+            "label": "Core 1",
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 37
+            },
+            "max": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 94
+            },
+            "crit": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 100
+            },
+            "crit_alarm": {
+                "quantity": "boolean",
+                "value": 0
+            }
+        },
+        "temp4": {
+            "label": "Core 2",
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 36
+            },
+            "max": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 94
+            },
+            "crit": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 100
+            },
+            "crit_alarm": {
+                "quantity": "boolean",
+                "value": 0
+            }
+        },
+        "temp5": {
+            "label": "Core 3",
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 36
+            },
+            "max": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 94
+            },
+            "crit": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 100
+            },
+            "crit_alarm": {
+                "quantity": "boolean",
+                "value": 0
+            }
+        },
+        "temp6": {
+            "label": "Core 4",
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 37
+            },
+            "max": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 94
+            },
+            "crit": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 100
+            },
+            "crit_alarm": {
+                "quantity": "boolean",
+                "value": 0
+            }
+        },
+        "temp7": {
+            "label": "Core 5",
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 34
+            },
+            "max": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 94
+            },
+            "crit": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 100
+            },
+            "crit_alarm": {
+                "quantity": "boolean",
+                "value": 0
+            }
+        }
+    },
+    "pch_cannonlake-virtual-0": {
+        "Adapter": "Virtual device",
+        "temp1": {
+            "input": {
+                "quantity": "temperature",
+                "unit": "°C",
+                "value": 43
+            }
+        }
+    }
+}
