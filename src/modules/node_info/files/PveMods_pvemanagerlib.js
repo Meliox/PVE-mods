@@ -169,6 +169,11 @@ function getModMetricState(itemId, payload) {
         && !Array.isArray(value)) ? 'ready' : 'pending';
 }
 
+function shouldShowDiagnosticsHeader(states, previouslyReady) {
+    return ['speedFan', 'gpuFans', 'upsc'].some(id => states[id] === 'ready'
+        || (states[id] === 'pending' && previouslyReady.includes(id)));
+}
+
 function getSensorIgnoreThreshold(sensorInfo, tempHelper) {
     const threshold = Number(sensorInfo.ignore_temp_below);
     return tempHelper.getTemp(Number.isFinite(threshold) ? threshold : 5);
@@ -1269,6 +1274,7 @@ Ext.define('PVE.node.StatusView', {
         // ========== TERTIARY DIAGNOSTICS (Tier 3) ==========
         {
             xtype: 'box',
+            itemId: 'diagnosticsHeading',
             colspan: 2,
             padding: '15 0 5 0',
             html: '<div style="font-size: 13px; font-weight: bold; margin: 10px 0 5px 0; padding: 5px 0; border-bottom: 1px solid #eee; color: #666;">Diagnostics</div>',
@@ -1527,6 +1533,13 @@ Ext.define('PVE.node.StatusView', {
             const payload = this.getRecordValue(field.textField || field.valueField);
             const state = getModMetricState(field.itemId, payload);
             this.modMetricStates[field.itemId] = state;
+            if (['speedFan', 'gpuFans', 'upsc'].includes(field.itemId)) {
+                const previouslyReady = ['speedFan', 'gpuFans', 'upsc'].filter(id =>
+                    this.down('#' + id).modMetricReady === true);
+                this.down('#diagnosticsHeading').setVisible(
+                    shouldShowDiagnosticsHeader(this.modMetricStates, previouslyReady),
+                );
+            }
             if (state === 'disabled') {
                 field.setVisible(false);
                 field.modMetricReady = false;
@@ -1603,6 +1616,7 @@ Ext.define('PVE.node.StatusView', {
 
         me.callParent();
         me.modMetricIds.forEach(id => me.down('#' + id).setVisible(false));
+        me.down('#diagnosticsHeading').setVisible(false);
         ['thermalCpu', 'gpu_details', 'thermalHdd', 'thermalNvme', 'otherThermals', 'speedFan', 'gpuFans', 'upsc'].forEach(function(itemId) {
             me.down('#' + itemId).getComponent('label').tpl = new Ext.XTemplate(
                 '<div><tpl if="iconCls"><i class="{iconCls}"></i> </tpl>{title}</div>',

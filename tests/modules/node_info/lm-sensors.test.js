@@ -131,6 +131,17 @@ test('getModMetricState reports pending, disabled and ready', () => {
     assert.equal(state('storageHealth', {}), 'pending');
 });
 
+test('diagnostics heading is shown only when a diagnostic metric is active', () => {
+    const show = context.shouldShowDiagnosticsHeader;
+    assert.equal(show({ speedFan: 'disabled', gpuFans: 'disabled', upsc: 'disabled' }, []), false);
+    assert.equal(show({ speedFan: 'pending', gpuFans: 'disabled', upsc: 'disabled' }, []), false);
+    assert.equal(show({ speedFan: 'ready', gpuFans: 'disabled', upsc: 'disabled' }, []), true);
+    assert.equal(show({ speedFan: 'pending', gpuFans: 'disabled', upsc: 'disabled' }, ['speedFan']), true,
+        'keep the heading visible while previously-ready data is pending');
+    assert.equal(show({ speedFan: 'disabled', gpuFans: 'disabled', upsc: 'disabled' }, ['speedFan']), false,
+        'disabled metrics do not keep the heading visible');
+});
+
 test('getSensorIgnoreThreshold defaults to 5 and converts to the display unit', () => {
     const celsius = { getTemp: v => v };
     const fahrenheit = { getTemp: v => v * 9 / 5 + 32 };
