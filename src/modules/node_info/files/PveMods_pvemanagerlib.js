@@ -2081,7 +2081,8 @@ Ext.define('PVE.mod.SummaryColumns', {
             items.forEach((item, index) => {
                 delete item.columnWidth;
                 item.anchor = '100%';
-                columns[index % factor].add(item);
+                const columnIndex = index === 0 ? 0 : (index - 1) % factor;
+                columns[columnIndex].add(item);
             });
         } finally {
             Ext.resumeLayouts(true);
