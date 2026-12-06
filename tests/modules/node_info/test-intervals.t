@@ -111,6 +111,10 @@ is((wizard('node_info_defaults; _configure_intervals; show', "\n\n"))[0], '1 10 
     'Enter accepts the defaults');
 is((wizard('node_info_defaults; _configure_intervals; show', "0\nabc\n2147483648\n7\n-1\n300\n"))[0],
     '7 300 60', 'prompts reject invalid answers');
+is((wizard('printf "%s %s %s %s" "$(_temperature_threshold_to_display 5 F)" '
+    . '"$(_temperature_threshold_to_display 6 F)" "$(_temperature_threshold_to_celsius 41 F)" '
+    . '"$(_temperature_threshold_to_celsius 43 F)"'))[0],
+    '41 43 5 6', 'temperature threshold conversions stay integer-only');
 
 # configure -> save -> reload
 is((wizard('node_info_defaults; _configure_intervals; node_info_write_conf; ' . $reload . 'show',
