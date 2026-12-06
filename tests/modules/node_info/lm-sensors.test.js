@@ -142,6 +142,14 @@ test('diagnostics heading is shown only when a diagnostic metric is active', () 
         'disabled metrics do not keep the heading visible');
 });
 
+test('storage health spacer preserves the secondary-metrics row when health is disabled', () => {
+    const visible = context.isStorageHealthSpacerVisible;
+    assert.equal(visible('disabled', false), true);
+    assert.equal(visible('pending', false), true);
+    assert.equal(visible('pending', true), false, 'keep the layout stable while previously-ready data is pending');
+    assert.equal(visible('ready', false), false);
+});
+
 test('getSensorIgnoreThreshold defaults to 5 and converts to the display unit', () => {
     const celsius = { getTemp: v => v };
     const fahrenheit = { getTemp: v => v * 9 / 5 + 32 };

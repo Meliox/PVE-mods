@@ -145,6 +145,24 @@ _ask_prefilled() {
     echo "${reply:-$current}"
 }
 
+_temperature_threshold_to_display() {
+    local celsius="$1" unit="$2"
+    if [[ "$unit" == "F" ]]; then
+        LC_ALL=C awk -v c="$celsius" 'BEGIN { printf "%.0f", c * 9 / 5 + 32 }'
+    else
+        LC_ALL=C awk -v c="$celsius" 'BEGIN { printf "%.0f", c }'
+    fi
+}
+
+_temperature_threshold_to_celsius() {
+    local value="$1" unit="$2"
+    if [[ "$unit" == "F" ]]; then
+        LC_ALL=C awk -v f="$value" 'BEGIN { printf "%.0f", (f - 32) * 5 / 9 }'
+    else
+        printf '%s\n' "$value"
+    fi
+}
+
 # Prompts for a whole number in min..max, pre-filled with the current value and
 # showing the default in brackets. Prints the result on stdout.
 _ask_int() {
@@ -553,26 +571,16 @@ node_info_configure() {
 
             section "Ignore threshold"
             local default_c=5 default_display current_display entered
-            [[ "$saved_ignore" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || saved_ignore="$default_c"
-            if [[ "$TEMP_UNIT" == "F" ]]; then
-                default_display=$(awk -v c="$default_c" 'BEGIN{printf "%.0f", c*9/5+32}')
-                current_display=$(awk -v c="$saved_ignore" 'BEGIN{printf "%.1f", c*9/5+32}')
-            else
-                default_display="$default_c"
-                current_display=$(awk -v c="$saved_ignore" 'BEGIN{printf "%.1f", c}')
-            fi
-            current_display="${current_display%.0}"
+            [[ "$saved_ignore" =~ ^-?[0-9]+$ ]] || saved_ignore="$default_c"
+            default_display=$(_temperature_threshold_to_display "$default_c" "$TEMP_UNIT")
+            current_display=$(_temperature_threshold_to_display "$saved_ignore" "$TEMP_UNIT")
             while true; do
                 entered=$(_ask_prefilled "Hide temperature readings below this value (°${TEMP_UNIT}) [default: ${default_display}]" "$current_display")
-                [[ "$entered" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] && break
+                [[ "$entered" =~ ^-?[0-9]+$ ]] && break
                 warn "Invalid number, please try again."
                 current_display="$entered"
             done
-            if [[ "$TEMP_UNIT" == "F" ]]; then
-                IGNORE_TEMP_BELOW=$(awk -v f="$entered" 'BEGIN{printf "%.1f", (f-32)*5/9}')
-            else
-                IGNORE_TEMP_BELOW="$entered"
-            fi
+            IGNORE_TEMP_BELOW=$(_temperature_threshold_to_celsius "$entered" "$TEMP_UNIT")
             info "Temperature readings below ${entered}°${TEMP_UNIT} will be hidden."
         fi
         #endregion Temperature unit

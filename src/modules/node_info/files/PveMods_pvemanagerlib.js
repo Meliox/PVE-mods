@@ -174,6 +174,10 @@ function shouldShowDiagnosticsHeader(states, previouslyReady) {
         || (states[id] === 'pending' && previouslyReady.includes(id)));
 }
 
+function isStorageHealthSpacerVisible(state, previouslyReady) {
+    return state === 'disabled' || (state === 'pending' && !previouslyReady);
+}
+
 function getSensorIgnoreThreshold(sensorInfo, tempHelper) {
     const threshold = Number(sensorInfo.ignore_temp_below);
     return tempHelper.getTemp(Number.isFinite(threshold) ? threshold : 5);
@@ -914,6 +918,13 @@ Ext.define('PVE.node.StatusView', {
             },
             value: '',
         },
+        {
+            xtype: 'box',
+            itemId: 'storageHealthSpacer',
+            html: '&nbsp;',
+            padding: '0',
+            style: { visibility: 'hidden' },
+        },
         
         // ========== Secondary Metrics ==========
         {
@@ -1540,6 +1551,11 @@ Ext.define('PVE.node.StatusView', {
                     shouldShowDiagnosticsHeader(this.modMetricStates, previouslyReady),
                 );
             }
+            if (field.itemId === 'storageHealth') {
+                this.down('#storageHealthSpacer').setVisible(
+                    isStorageHealthSpacerVisible(state, field.modMetricReady === true),
+                );
+            }
             if (state === 'disabled') {
                 field.setVisible(false);
                 field.modMetricReady = false;
@@ -2095,7 +2111,8 @@ Ext.define('PVE.mod.SummaryColumns', {
             items.forEach((item, index) => {
                 delete item.columnWidth;
                 item.anchor = '100%';
-                columns[index % factor].add(item);
+                const columnIndex = index === 0 ? 0 : (index - 1) % factor;
+                columns[columnIndex].add(item);
             });
         } finally {
             Ext.resumeLayouts(true);
