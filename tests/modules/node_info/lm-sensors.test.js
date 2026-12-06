@@ -131,6 +131,17 @@ test('getModMetricState reports pending, disabled and ready', () => {
     assert.equal(state('storageHealth', {}), 'pending');
 });
 
+test('diagnostics heading is shown only when a diagnostic metric is active', () => {
+    const show = context.shouldShowDiagnosticsHeader;
+    assert.equal(show({ speedFan: 'disabled', gpuFans: 'disabled', upsc: 'disabled' }, []), false);
+    assert.equal(show({ speedFan: 'pending', gpuFans: 'disabled', upsc: 'disabled' }, []), false);
+    assert.equal(show({ speedFan: 'ready', gpuFans: 'disabled', upsc: 'disabled' }, []), true);
+    assert.equal(show({ speedFan: 'pending', gpuFans: 'disabled', upsc: 'disabled' }, ['speedFan']), true,
+        'keep the heading visible while previously-ready data is pending');
+    assert.equal(show({ speedFan: 'disabled', gpuFans: 'disabled', upsc: 'disabled' }, ['speedFan']), false,
+        'disabled metrics do not keep the heading visible');
+});
+
 test('storage health spacer preserves the secondary-metrics row when health is disabled', () => {
     const visible = context.isStorageHealthSpacerVisible;
     assert.equal(visible('disabled', false), true);
