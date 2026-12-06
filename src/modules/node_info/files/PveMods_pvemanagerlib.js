@@ -169,6 +169,10 @@ function getModMetricState(itemId, payload) {
         && !Array.isArray(value)) ? 'ready' : 'pending';
 }
 
+function isStorageHealthSpacerVisible(state, previouslyReady) {
+    return state === 'disabled' || (state === 'pending' && !previouslyReady);
+}
+
 function getSensorIgnoreThreshold(sensorInfo, tempHelper) {
     const threshold = Number(sensorInfo.ignore_temp_below);
     return tempHelper.getTemp(Number.isFinite(threshold) ? threshold : 5);
@@ -909,6 +913,13 @@ Ext.define('PVE.node.StatusView', {
             },
             value: '',
         },
+        {
+            xtype: 'box',
+            itemId: 'storageHealthSpacer',
+            html: '&nbsp;',
+            padding: '0',
+            style: { visibility: 'hidden' },
+        },
         
         // ========== Secondary Metrics ==========
         {
@@ -1527,6 +1538,11 @@ Ext.define('PVE.node.StatusView', {
             const payload = this.getRecordValue(field.textField || field.valueField);
             const state = getModMetricState(field.itemId, payload);
             this.modMetricStates[field.itemId] = state;
+            if (field.itemId === 'storageHealth') {
+                this.down('#storageHealthSpacer').setVisible(
+                    isStorageHealthSpacerVisible(state, field.modMetricReady === true),
+                );
+            }
             if (state === 'disabled') {
                 field.setVisible(false);
                 field.modMetricReady = false;

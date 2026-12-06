@@ -31,6 +31,7 @@
 #   10 raspberry pi 5       issue 102  cpu_thermal, RP1, two NVMe and a PWM fan
 #   11 nct6779 14 drives    issue 153  nct6779 and fourteen drivetemp drives
 #   12 literal UTF-8 °C     regression fixture for configure-time JSON sanitizing
+#   13 issue 516 capture    HP PWM, NVMe, Intel CPU and PCH temperatures
 #
 # Usage: test-lm-sensors.sh
 
