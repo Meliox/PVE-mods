@@ -1,14 +1,14 @@
 {
   "mod": "guest_summary",
   "status": "passing",
-  "last_checked": "2026-12-06",
+  "last_checked": "2026-12-07",
   "pve_mods_version": "2.3.1+daily.b2ed65a",
-  "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/47618062865",
+  "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/47765622815",
   "last_passing": {
-    "date": "2026-12-06",
+    "date": "2026-12-07",
     "packages": {
       "pve-manager": "9.3.1"
     },
-    "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/47618062865"
+    "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/47765622815"
   }
 }
