@@ -1,3 +1,12 @@
+pve-mods (2.3.2) stable; urgency=low
+
+  * b2ed65a fix(node_info): hide empty diagnostics heading (#519) by @Meliox
+  * c781eab fix(node_info): order summary charts alphabetically (#520) by @Meliox
+  * 774d4c2 fix(node_info): preserve secondary metrics layout (#518) by @Meliox
+  * 83bca74 fix(node_info): keep temperature threshold integer (#517) by @Meliox
+
+ -- github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>  Sun, 06 Dec 2026 00:23:41 +0000
+
 pve-mods (2.3.1) stable; urgency=low
 
   * 8b5b056 fix(node_info): handle UTF-8 sensor output during config (#514) by @Meliox
