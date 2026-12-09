@@ -1,0 +1,345 @@
+--- a/.github/workflows/validate-mods.yml
++++ b/.github/workflows/validate-mods.yml
+@@ -80,3 +80,9 @@
+ 
+       - name: Test Node Search overview
+         run: bash build/test/node-search.sh
++
++      - name: Test Network Topology
++        run: bash build/test/network-topology.sh
++
++      - name: Test PVE-mods manager
++        run: bash build/test/pve-mods-manager.sh
+--- a/build/gen-rules.sh
++++ b/build/gen-rules.sh
+@@ -30,6 +30,9 @@
+ #                           conffile at etc/pve-mods/conf.d/<mod>.conf (644) plus
+ #                           a reference copy at
+ #                           usr/share/pve-mods/conf.d/<mod>.conf.default (644).
++#   4. <mod>.configure.sh -> usr/lib/pve-mods/configure.d/<mod>.sh (755).
++#   5. <mod>.meta.json   -> usr/lib/pve-mods/meta/<mod>.json (644), the title,
++#                           description and settings schema shown by the web UI.
+ 
+ set -euo pipefail
+ 
+@@ -105,6 +108,12 @@
+     if [[ -f "$configure_script" ]]; then
+         emit_install 755 "$rel_mod/$mod.configure.sh" "usr/lib/pve-mods/configure.d/$mod.sh"
+     fi
++
++    # 5. Per-module metadata read by the PVE-mods web interface.
++    local meta="$mod_dir/$mod.meta.json"
++    if [[ -f "$meta" ]]; then
++        emit_install 644 "$rel_mod/$mod.meta.json" "usr/lib/pve-mods/meta/$mod.json"
++    fi
+ }
+ 
+ for mod in $(list_modules); do
+--- a/build/test/guest-info.sh
++++ b/build/test/guest-info.sh
+@@ -25,7 +25,7 @@
+ 
+ mkdir -p "$WORK/configure.d" "$WORK/conf.d"
+ cp "$ROOT/src/modules/guest_info/guest_info.configure.sh" "$WORK/configure.d/guest_info.sh"
+-for mod in node_info nag_screen oidc_console_access node_search ups; do
++for mod in node_info nag_screen oidc_console_access node_search ups network_topology pve_mods_manager; do
+     printf '%s_defaults() { :; }\n%s_load_conf() { :; }\n' "$mod" "$mod" > "$WORK/configure.d/$mod.sh"
+ done
+ PVE_MODs_CONFIGURE_D="$WORK/configure.d"
+@@ -35,7 +35,7 @@
+ CONF_FILE="$WORK/pve-mods.conf"
+ CONFD_DIR="$WORK/conf.d"
+ GUEST_INFO_CONF="$CONFD_DIR/guest_info.conf"
+-MOD_NODE_INFO=1; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=1; MOD_GUEST_INFO=1; MOD_NODE_SEARCH=1; MOD_UPS=0; PVE_TRIGGER_ENABLED=1
++MOD_NODE_INFO=1; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=1; MOD_GUEST_INFO=1; MOD_NODE_SEARCH=1; MOD_UPS=0; MOD_NETWORK_TOPOLOGY=0; MOD_PVE_MODS_MANAGER=0; PVE_TRIGGER_ENABLED=1
+ write_main_conf
+ MOD_NODE_INFO=0; MOD_OIDC_CONSOLE_ACCESS=0; MOD_GUEST_INFO=0; MOD_NODE_SEARCH=0; PVE_TRIGGER_ENABLED=0
+ _load_main_conf
+--- a/build/test/node-search.sh
++++ b/build/test/node-search.sh
+@@ -37,7 +37,7 @@
+ 
+ mkdir -p "$WORK/configure.d" "$WORK/conf.d"
+ cp "$ROOT/src/modules/node_search/node_search.configure.sh" "$WORK/configure.d/node_search.sh"
+-for mod in node_info nag_screen oidc_console_access guest_info ups; do
++for mod in node_info nag_screen oidc_console_access guest_info ups network_topology pve_mods_manager; do
+     printf '%s_defaults() { :; }\n%s_load_conf() { :; }\n' "$mod" "$mod" > "$WORK/configure.d/$mod.sh"
+ done
+ export PVE_MODs_CONFIGURE_D="$WORK/configure.d"
+@@ -46,7 +46,7 @@
+ CONF_FILE="$WORK/pve-mods.conf"
+ CONFD_DIR="$WORK/conf.d"
+ NODE_SEARCH_CONF="$CONFD_DIR/node_search.conf"
+-MOD_NODE_INFO=1; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=1; MOD_GUEST_INFO=0; MOD_NODE_SEARCH=1; MOD_UPS=0; PVE_TRIGGER_ENABLED=1
++MOD_NODE_INFO=1; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=1; MOD_GUEST_INFO=0; MOD_NODE_SEARCH=1; MOD_UPS=0; MOD_NETWORK_TOPOLOGY=0; MOD_PVE_MODS_MANAGER=0; PVE_TRIGGER_ENABLED=1
+ write_main_conf
+ MOD_NODE_SEARCH=0
+ _load_main_conf
+--- a/build/test/ups.sh
++++ b/build/test/ups.sh
+@@ -25,7 +25,7 @@
+ 
+ mkdir -p "$WORK/configure.d" "$WORK/conf.d"
+ cp "$ROOT/src/modules/ups/ups.configure.sh" "$WORK/configure.d/ups.sh"
+-for mod in node_info nag_screen oidc_console_access guest_info node_search; do
++for mod in node_info nag_screen oidc_console_access guest_info node_search network_topology pve_mods_manager; do
+     printf '%s_defaults() { :; }\n%s_load_conf() { :; }\n' "$mod" "$mod" > "$WORK/configure.d/$mod.sh"
+ done
+ export PVE_MODs_CONFIGURE_D="$WORK/configure.d"
+@@ -42,7 +42,7 @@
+ printf '#!/bin/bash\nprintf "revert:%%s\\n" "$1" >> "%s"\n' "$WORK/actions" > "$REVERT_PATCHES"
+ chmod +x "$APPLY_PATCHES" "$REVERT_PATCHES"
+ MOD_NODE_INFO=1; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=0; MOD_GUEST_INFO=0
+-MOD_NODE_SEARCH=1; MOD_UPS=0; PVE_TRIGGER_ENABLED=0
++MOD_NODE_SEARCH=1; MOD_UPS=0; MOD_NETWORK_TOPOLOGY=0; MOD_PVE_MODS_MANAGER=0; PVE_TRIGGER_ENABLED=0
+ write_main_conf
+ main <<< 7 > "$WORK/menu-enable"
+ _load_main_conf
+--- a/debian/pve-mods.preinst
++++ b/debian/pve-mods.preinst
+@@ -50,7 +50,7 @@
+                 [ -f "$manifest" ] || continue
+                 mod_name="${mod_dir%/}"
+                 mod_name="${mod_name##*/}"
+-                [ "$mod_name" != "ups" ] || UPS_API_CHANGED=true
++                { [ "$mod_name" != "ups" ] && [ "$mod_name" != "pve_mods_manager" ]; } || UPS_API_CHANGED=true
+                 mapfile -t patches < <(
+                     while IFS= read -r line || [ -n "$line" ]; do
+                         line="${line%%#*}"
+@@ -74,7 +74,8 @@
+                         CHANGED=true
+                         mod_name="${mod_dir%/}"
+                         mod_name="${mod_name##*/}"
+-                        if [ "$mod_name" = "ups" ] && [ "${patches[$i]}" = "01-ups-api.patch" ]; then
++                        if { [ "$mod_name" = "ups" ] && [ "${patches[$i]}" = "01-ups-api.patch" ]; } \
++                            || { [ "$mod_name" = "pve_mods_manager" ] && [ "${patches[$i]}" = "01-manager-api.patch" ]; }; then
+                             UPS_API_CHANGED=true
+                         fi
+                     elif ! patch -p1 -F0 -d "$PATCH_ROOT" -f --dry-run -s < "$patch_file" >/dev/null 2>&1; then
+@@ -90,7 +91,7 @@
+ 
+         if [ "$UPS_API_CHANGED" = "true" ]; then
+             if ! systemctl restart pvedaemon; then
+-                echo "[pve-mods] ERROR: Could not restart pvedaemon after reverting the UPS API." >&2
++                echo "[pve-mods] ERROR: Could not restart pvedaemon after reverting the mod API." >&2
+                 exit 1
+             fi
+         fi
+--- a/readme.md
++++ b/readme.md
+@@ -43,6 +43,8 @@
+ | [`guest_info`](src/modules/guest_info/readme.md) | Merges the VM and LXC summary graphs into five charts: CPU and memory with Some/Full pressure, plus network, disk IO and IO pressure stall. |
+ | [`node_search`](src/modules/node_search/readme.md) | Adds VM/CT IP and MAC addresses, QEMU guest hostname/OS, searchable network data, result counts and automatic column sizing to resource lists and Search. |
+ | [`ups`](src/modules/ups/readme.md) | Adds locally connected NUT UPS status and root-only NUT configuration to each node. |
++| [`network_topology`](src/modules/network_topology/readme.md) | Adds a visual network topology (NICs, bonds, VLANs, bridges and VM/CT connections) under System → Network. |
++| [`pve_mods_manager`](src/modules/pve_mods_manager/readme.md) | Adds a **PVE-mods** page below Subscription in the node menu to enable, disable and configure the other mods from the web interface. |
+ 
+ Some mods need additional packages on the host. Required tools are listed in each mod's readme (for example [`node_info` requirements](src/modules/node_info/readme.md#requirements)).
+ 
+--- a/src/pve-mods.conf
++++ b/src/pve-mods.conf
+@@ -14,6 +14,8 @@
+ guest_info=0
+ node_search=0
+ ups=0
++network_topology=0
++pve_mods_manager=0
+ 
+ # Re-apply patches automatically after a pve-manager upgrade (dpkg trigger).
+ [pve_trigger]
+--- a/src/scripts/apply-patches.sh
++++ b/src/scripts/apply-patches.sh
+@@ -86,6 +86,9 @@
+ FAILED=false
+ UPS_API_CHANGED=false
+ 
++# Patches that register REST endpoints run in pvedaemon, which must be restarted after they change.
++api_patch() { [[ "$1:$2" == "ups:01-ups-api.patch" || "$1:$2" == "pve_mods_manager:01-manager-api.patch" ]]; }
++
+ # Run a mod hook honouring the exit-code convention. Sets CHANGED / FAILED.
+ run_hook() {
+     local hook="$1" mod_conf="$2"
+@@ -124,7 +127,7 @@
+         FAILED=true
+         continue
+     fi
+-    [[ "$mod" == "ups" ]] && UPS_API_CHANGED=true
++    [[ "$mod" == "ups" || "$mod" == "pve_mods_manager" ]] && UPS_API_CHANGED=true
+ 
+     info "Checking mod: $mod"
+ 
+@@ -193,7 +196,7 @@
+             if is_applied "$pf"; then
+                 do_revert "$pf" && {
+                     info "  reverted $(basename "$pf")"; CHANGED=true
+-                    [[ "$mod" == "ups" && "${pf##*/}" == "01-ups-api.patch" ]] && UPS_API_CHANGED=true
++                    api_patch "$mod" "${pf##*/}" && UPS_API_CHANGED=true
+                 }
+             fi
+         done
+@@ -207,7 +210,7 @@
+         for pf in "${to_apply[@]}"; do
+             if do_apply "$pf"; then
+                 info "  applied $(basename "$pf")"; CHANGED=true
+-                [[ "$mod" == "ups" && "${pf##*/}" == "01-ups-api.patch" ]] && UPS_API_CHANGED=true
++                api_patch "$mod" "${pf##*/}" && UPS_API_CHANGED=true
+             else
+                 warn "  failed to apply $(basename "$pf")"
+                 FAILED=true
+@@ -227,7 +230,7 @@
+             if is_applied "$pf"; then
+                 do_revert "$pf" && {
+                     info "  reverted $(basename "$pf")"; CHANGED=true
+-                    [[ "$mod" == "ups" && "${pf##*/}" == "01-ups-api.patch" ]] && UPS_API_CHANGED=true
++                    api_patch "$mod" "${pf##*/}" && UPS_API_CHANGED=true
+                 }
+             fi
+         done
+@@ -237,9 +240,9 @@
+ done
+ 
+ if [[ "$UPS_API_CHANGED" == "true" ]]; then
+-    info "Restarting pvedaemon for the UPS configuration API..."
++    info "Restarting pvedaemon for the mod API..."
+     if ! systemctl restart pvedaemon; then
+-        warn "Could not restart pvedaemon; the UPS configuration API may be unavailable."
++        warn "Could not restart pvedaemon; the mod API may be unavailable."
+         FAILED=true
+     fi
+ fi
+--- a/src/scripts/pve-mods-configure
++++ b/src/scripts/pve-mods-configure
+@@ -62,6 +62,8 @@
+             modules.guest_info) MOD_GUEST_INFO="$val" ;;
+             modules.node_search) MOD_NODE_SEARCH="$val" ;;
+             modules.ups) MOD_UPS="$val" ;;
++            modules.network_topology) MOD_NETWORK_TOPOLOGY="$val" ;;
++            modules.pve_mods_manager) MOD_PVE_MODS_MANAGER="$val" ;;
+             pve_trigger.enabled)  PVE_TRIGGER_ENABLED="$val" ;;
+         esac
+     done < "$CONF_FILE"
+@@ -83,6 +85,8 @@
+ guest_info=${MOD_GUEST_INFO}
+ node_search=${MOD_NODE_SEARCH}
+ ups=${MOD_UPS}
++network_topology=${MOD_NETWORK_TOPOLOGY}
++pve_mods_manager=${MOD_PVE_MODS_MANAGER}
+ 
+ [pve_trigger]
+ enabled=${PVE_TRIGGER_ENABLED}
+@@ -120,13 +124,15 @@
+     fi
+ 
+     # ── Initialize all config variables with safe defaults ────────────────────
+-    MOD_NODE_INFO=0; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=0; MOD_GUEST_INFO=0; MOD_NODE_SEARCH=0; MOD_UPS=0; PVE_TRIGGER_ENABLED=0
++    MOD_NODE_INFO=0; MOD_NAG_SCREEN=0; MOD_OIDC_CONSOLE_ACCESS=0; MOD_GUEST_INFO=0; MOD_NODE_SEARCH=0; MOD_UPS=0; MOD_NETWORK_TOPOLOGY=0; MOD_PVE_MODS_MANAGER=0; PVE_TRIGGER_ENABLED=0
+     node_info_defaults
+     nag_screen_defaults
+     oidc_console_access_defaults
+     guest_info_defaults
+     node_search_defaults
+     ups_defaults
++    network_topology_defaults
++    pve_mods_manager_defaults
+     _load_main_conf
+     node_info_load_conf
+     nag_screen_load_conf
+@@ -134,6 +140,8 @@
+     guest_info_load_conf
+     node_search_load_conf
+     ups_load_conf
++    network_topology_load_conf
++    pve_mods_manager_load_conf
+ 
+     # ── Module / feature selection ────────────────────────────────────────────
+     # Existing settings are loaded above; the user picks ONE option to (re)configure
+@@ -148,9 +156,11 @@
+     echo -e "  [5] Guest Info $(mod_status "$MOD_GUEST_INFO") — merge VM/LXC CPU and memory pressure graphs"
+     echo -e "  [6] Node Search $(mod_status "$MOD_NODE_SEARCH") — VM/CT IP, MAC, hostname and OS overview"
+     echo -e "  [7] UPS $(mod_status "$MOD_UPS") — locally connected UPS status"
++    echo -e "  [8] Network Topology $(mod_status "$MOD_NETWORK_TOPOLOGY") — visual network topology under System → Network"
++    echo -e "  [9] PVE-mods manager $(mod_status "$MOD_PVE_MODS_MANAGER") — enable, disable and configure mods in the web interface"
+     echo    "  [n] None / cancel"
+     local modChoice selected_mod="" patching_needed=0 refresh_patches=0
+-    modChoice=$(ask "Select an option (1/2/3/4/5/6/7/n)")
++    modChoice=$(ask "Select an option (1/2/3/4/5/6/7/8/9/n)")
+     case "$modChoice" in
+         1)
+             selected_mod="node_info"
+@@ -235,6 +245,28 @@
+             fi
+             write_main_conf; ups_write_conf
+             ;;
++        8)
++            selected_mod="network_topology"
++            if [[ "$MOD_NETWORK_TOPOLOGY" == "1" ]]; then
++                MOD_NETWORK_TOPOLOGY=0; info "Network Topology will be removed."
++            else
++                MOD_NETWORK_TOPOLOGY=1; patching_needed=1
++                network_topology_configure
++                info "Network Topology view will be applied."
++            fi
++            write_main_conf; network_topology_write_conf
++            ;;
++        9)
++            selected_mod="pve_mods_manager"
++            if [[ "$MOD_PVE_MODS_MANAGER" == "1" ]]; then
++                MOD_PVE_MODS_MANAGER=0; info "The PVE-mods manager will be removed."
++            else
++                MOD_PVE_MODS_MANAGER=1; patching_needed=1
++                pve_mods_manager_configure
++                info "The PVE-mods manager will be added below Subscription in the node menu."
++            fi
++            write_main_conf; pve_mods_manager_write_conf
++            ;;
+         [nN]) info "No option selected. Exiting."; exit 0 ;;
+         *)    warn "Invalid selection. Exiting."; exit 0 ;;
+     esac
+--- a/src/scripts/revert-patches.sh
++++ b/src/scripts/revert-patches.sh
+@@ -57,6 +57,9 @@
+ FAILED=false
+ UPS_API_CHANGED=false
+ 
++# Patches that register REST endpoints run in pvedaemon, which must be restarted after they change.
++api_patch() { [[ "$1:$2" == "ups:01-ups-api.patch" || "$1:$2" == "pve_mods_manager:01-manager-api.patch" ]]; }
++
+ mapfile -t _all_modules < <(for d in "$PATCHES_DIR"/*/; do [[ -d "$d" ]] && basename "$d"; done)
+ _target_modules=("${@:-${_all_modules[@]}}")
+ for mod in "${_target_modules[@]}"; do
+@@ -64,7 +67,7 @@
+     [[ -d "$mod_dir" ]] || continue
+     manifest="$mod_dir/patches.list"
+     mod_conf="$CONFD_DIR/$mod.conf"
+-    [[ "$mod" == "ups" && -f "$manifest" ]] && UPS_API_CHANGED=true
++    [[ "$mod" == "ups" || "$mod" == "pve_mods_manager" ]] && [[ -f "$manifest" ]] && UPS_API_CHANGED=true
+ 
+     # Run the post-revert hook first (undo non-patch actions such as symlinks).
+     hook="$mod_dir/post-revert.sh"
+@@ -102,17 +105,23 @@
+         if [[ "$rc" -eq 0 ]]; then
+             info "  reverted $patch_name"
+             CHANGED=true
+-            [[ "$mod" == "ups" && "$patch_name" == "01-ups-api.patch" ]] && UPS_API_CHANGED=true
++            api_patch "$mod" "$patch_name" && UPS_API_CHANGED=true
+         elif [[ "$rc" -eq 2 ]]; then
+             FAILED=true
+         fi
+     done
+ done
+ 
++# PVE_MODs_NO_RESTART=1: the caller restarts the services itself (e.g. revert followed by apply).
++if [[ "${PVE_MODs_NO_RESTART:-0}" == "1" ]]; then
++    [[ "$FAILED" == "false" ]] || exit 1
++    exit 0
++fi
++
+ if [[ "$UPS_API_CHANGED" == "true" ]]; then
+-    info "Restarting pvedaemon after reverting the UPS configuration API..."
++    info "Restarting pvedaemon after reverting the mod API..."
+     if ! systemctl restart pvedaemon; then
+-        warn "Could not restart pvedaemon; the UPS configuration API may remain loaded."
++        warn "Could not restart pvedaemon; the mod API may remain loaded."
+         FAILED=true
+     fi
+ fi
