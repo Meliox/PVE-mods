@@ -545,3 +545,24 @@ test('real capture with many drives lists each readable drive in order', () => {
     assert.ok(positions.every(position => position >= 0), 'rows are numbered 1 to 14');
     assert.deepEqual(positions, [...positions].sort((a, b) => a - b), 'numbers ascend down the table');
 });
+
+test('speedFan keeps multi-chip fan order deterministic regardless of sensor key order', () => {
+    const psuChip = {
+        fan1: { label: 'psu fan', input: { value: 0, quantity: 'speed', unit: 'RPM' } },
+    };
+    const boardChip = {
+        fan1: { label: 'CPU Fan 1', input: { value: 900, quantity: 'speed', unit: 'RPM' } },
+        fan2: { label: 'Sys Fan 1', input: { value: 500, quantity: 'speed', unit: 'RPM' } },
+    };
+    const psuFirst = renderers.speedFan(enabled(
+        { 'corsairpsu-hid-3-2': psuChip, 'nct6797-isa-0a20': boardChip },
+        { display_zero_speed_fans: true },
+    ));
+    const boardFirst = renderers.speedFan(enabled(
+        { 'nct6797-isa-0a20': boardChip, 'corsairpsu-hid-3-2': psuChip },
+        { display_zero_speed_fans: true },
+    ));
+    assert.equal(boardFirst, psuFirst);
+    assert.ok(boardFirst.indexOf('>psu fan<') < boardFirst.indexOf('>CPU Fan 1<'));
+    assert.ok(boardFirst.indexOf('>CPU Fan 1<') < boardFirst.indexOf('>Sys Fan 1<'));
+});

@@ -1349,7 +1349,7 @@ Ext.define('PVE.node.StatusView', {
 
                 let speeds = [];
                 // Loop through the parent keys
-                Object.keys(objValue).forEach(parentKey => {
+                Object.keys(objValue).sort().forEach(parentKey => {
                     const parentObj = objValue[parentKey];
                     // Array to store fan keys and values
                     const fanKeys = [];
