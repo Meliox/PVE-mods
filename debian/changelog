@@ -1,3 +1,9 @@
+pve-mods (2.3.3) stable; urgency=low
+
+  * a71bf9b fix(node_info): sort sensor chip keys in System Fans renderer (#522) by @alefranz
+
+ -- github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>  Wed, 09 Dec 2026 16:23:23 +0000
+
 pve-mods (2.3.2) stable; urgency=low
 
   * b2ed65a fix(node_info): hide empty diagnostics heading (#519) by @Meliox
