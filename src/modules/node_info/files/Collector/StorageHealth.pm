@@ -45,8 +45,9 @@ our @EXPORT_OK = qw(
 #             cache), non-zero read/write/checksum counters, NVMe temperature
 #             flag alone, remaining life <= life_warning_percent
 #   info      scrub in progress, SMART data unavailable or out of date
-# Remaining life comes from NVMe 'Percentage Used', recognized SATA SSD wear
-# attributes (rotational drives are ignored) and SAS SSD endurance indicators.
+# Remaining life comes from NVMe 'Percentage Used', ATA Device Statistics
+# (with recognized SATA SSD wear attributes as fallback; rotational drives
+# are ignored) and SAS SSD endurance indicators.
 #
 # Sleeping drives: ATA/SCSI drives are queried with 'smartctl -n standby', so a
 # drive in standby is skipped, never spun up (unless smart_wake_disks=1). It
@@ -382,6 +383,34 @@ sub parse_smartctl_json {
         if (@life) {
             my ($lowest) = sort { $a <=> $b } @life;
             $rec->{life_remaining} = $lowest > 100 ? 100 : $lowest;
+        }
+    }
+
+    # ATA Device Statistics reports consumed endurance independently of the
+    # vendor-specific SMART attribute names and normalized value conventions.
+    # Prefer this when valid, retaining the attribute-based result otherwise.
+    my $stats = $j->{ata_device_statistics};
+    if ($solid_state && $rec->{protocol} eq 'ata'
+        && ref($stats) eq 'HASH' && ref($stats->{pages}) eq 'ARRAY') {
+        foreach my $page (@{ $stats->{pages} }) {
+            next unless ref($page) eq 'HASH'
+                && ($page->{number} // -1) == 7
+                && ref($page->{table}) eq 'ARRAY';
+
+            foreach my $entry (@{ $page->{table} }) {
+                next unless ref($entry) eq 'HASH'
+                    && ($entry->{offset} // -1) == 8
+                    && ref($entry->{flags}) eq 'HASH'
+                    && $entry->{flags}{valid}
+                    && defined $entry->{value}
+                    && $entry->{value} =~ /^\d+$/
+                    && $entry->{value} <= 255;
+
+                my $left = 100 - $entry->{value};
+                $rec->{life_remaining} = $left < 0 ? 0 : $left;
+                $seen_data = 1;
+                last;
+            }
         }
     }
 
@@ -847,12 +876,28 @@ sub _query_device {
     # NVMe drives have no rotating media, so there is nothing to skip for them
     push @cmd, '-n', 'standby' unless $wake || $target->{protocol} eq 'nvme';
     push @cmd, '-d', $target->{type} if $target->{type} && $target->{type} ne 'auto';
-    push @cmd, $target->{dev};
+    # Request the endurance log only for known non-rotating ATA devices.
+    # Preserve the existing standby and device-type options.
+    my @extra;
+    if ($target->{protocol} eq 'ata'
+        && $target->{dev} =~ m{^/dev/(sd[a-z]+)$}) {
+        my $block = $1;
+        if (open(my $fh, '<', "/sys/class/block/$block/queue/rotational")) {
+            my $rotational = <$fh> // '';
+            close($fh);
+            push @extra, '-l', 'devstat,7' if $rotational =~ /^0\s*$/;
+        }
+    }
 
-    my ($out) = _run_command(60, @cmd);
-    return unless defined $out;
+    my ($out) = _run_command(60, @cmd, @extra, $target->{dev});
+    my $rec = defined($out) ? parse_smartctl_json($out) : undef;
 
-    my $rec = parse_smartctl_json($out);
+    # An unavailable log must not prevent the original SMART query.
+    if (@extra && (!$rec || $rec->{state} eq 'unreadable')) {
+        ($out) = _run_command(60, @cmd, $target->{dev});
+        $rec = defined($out) ? parse_smartctl_json($out) : undef;
+    }
+
     return unless $rec;
 
     $rec->{dev}  = $target->{dev};
