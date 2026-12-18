@@ -119,6 +119,80 @@ is_deeply(parse_zpool_status(undef), [], 'undef parses to an empty list');
 }
 
 {
+    # Some WD SATA SSDs report a misleading normalized wear attribute.
+    # The ATA Device Statistics log provides the actual percentage used.
+    my $json = <<'SMART';
+{
+    "smartctl": {"exit_status": 0},
+    "device": {"name": "/dev/sdc", "type": "sat", "protocol": "ATA"},
+    "model_name": "WDC WDS100T2B0A-00SM50",
+    "rotation_rate": 0,
+    "smart_status": {"passed": true},
+    "ata_smart_attributes": {
+        "table": [{"id": 230, "name": "Media_Wearout_Indicator", "value": 2}]
+    },
+    "ata_device_statistics": {
+        "pages": [{
+            "number": 7,
+            "table": [{
+                "offset": 8,
+                "name": "Percentage Used Endurance Indicator",
+                "size": 1,
+                "value": 1,
+                "flags": {"valid": true, "normalized": true}
+            }]
+        }]
+    }
+}
+SMART
+    my $d = parse_smartctl_json($json);
+    is($d->{life_remaining}, 99, 'ata endurance: valid device statistics override wear attribute');
+    is(evaluate(devices => [$d])->{status}, 'ok', 'ata endurance: no false low-life alert');
+
+    my $data = decode_json($json);
+    my $entry = $data->{ata_device_statistics}{pages}[0]{table}[0];
+    foreach my $case ([0, 100], [95, 5], [100, 0], [120, 0], [255, 0], [256, 2], [-1, 2], ['bad', 2]) {
+        $entry->{value} = $case->[0];
+        is(parse_smartctl_json($data)->{life_remaining}, $case->[1],
+            "ata endurance: percentage used $case->[0]");
+    }
+
+    $entry->{value} = 95;
+    $d = parse_smartctl_json($data);
+    is(evaluate(devices => [$d])->{status}, 'critical', 'ata endurance: genuinely worn SSD still critical');
+
+    $entry->{value} = 1;
+    $entry->{flags}{valid} = 0;
+    is(parse_smartctl_json($data)->{life_remaining}, 2, 'ata endurance: invalid statistics fall back');
+
+    $entry->{flags}{valid} = 1;
+    $entry->{offset} = 16;
+    is(parse_smartctl_json($data)->{life_remaining}, 2, 'ata endurance: unrelated statistic ignored');
+    $entry->{offset} = 8;
+
+    $data->{ata_device_statistics}{pages}[0]{number} = 6;
+    is(parse_smartctl_json($data)->{life_remaining}, 2, 'ata endurance: unrelated page ignored');
+    $data->{ata_device_statistics}{pages}[0]{number} = 7;
+
+    $data->{rotation_rate} = 7200;
+    ok(!defined parse_smartctl_json($data)->{life_remaining}, 'ata endurance: rotational drives excluded');
+
+    $data = decode_json($json);
+    $data->{smart_status}{passed} = 0;
+    $d = parse_smartctl_json($data);
+    is($d->{passed}, 0, 'ata endurance: SMART failure preserved');
+    is(evaluate(devices => [$d])->{status}, 'critical', 'ata endurance: SMART failure still critical');
+
+    $data = decode_json($json);
+    delete $data->{ata_smart_attributes};
+    is(parse_smartctl_json($data)->{life_remaining}, 99, 'ata endurance: statistics alone are sufficient');
+
+    $data = decode_json($json);
+    delete $data->{ata_device_statistics};
+    is(parse_smartctl_json($data)->{life_remaining}, 2, 'ata endurance: missing statistics fall back');
+}
+
+{
     my $d = drive('ata-ssd-low-life');
     is($d->{life_remaining}, 15, 'low life: SSD_Life_Left read');
     my $result = evaluate(devices => [$d], life_warning => 20, life_critical => 10);
