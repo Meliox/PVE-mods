@@ -1,0 +1,20 @@
+--- a/usr/share/perl5/PVE/API2/Nodes.pm
++++ b/usr/share/perl5/PVE/API2/Nodes.pm
+@@ -213,6 +213,9 @@
+     path => 'sdn',
+ });
+ 
++require PVE::PVEMods::Manager::API;
++PVE::PVEMods::Manager::API::register(__PACKAGE__);
++
+ __PACKAGE__->register_method({
+     subclass => "PVE::API2::AccessLog",
+     path => 'access-log',
+@@ -278,6 +281,7 @@
+             { name => 'stopall' },
+             { name => 'storage' },
+             { name => 'subscription' },
++            PVE::PVEMods::Manager::API::index_entries(),
+             { name => 'suspendall' },
+             { name => 'syslog' },
+             { name => 'tasks' },

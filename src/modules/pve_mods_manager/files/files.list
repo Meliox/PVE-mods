@@ -1,0 +1,5 @@
+# PVE-mods manager: API, job runner and web interface
+Manager.pm usr/share/perl5/PVE/PVEMods/Manager.pm
+ManagerAPI.pm usr/share/perl5/PVE/PVEMods/Manager/API.pm
+pve-mods-job.sh usr/lib/pve-mods/pve-mods-job.sh 755
+PveMods_Manager.js usr/share/pve-manager/js/PveMods_Manager.js

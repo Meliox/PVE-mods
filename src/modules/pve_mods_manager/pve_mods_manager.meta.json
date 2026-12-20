@@ -1,0 +1,22 @@
+{
+  "id": "pve_mods_manager",
+  "title": "PVE-mods manager",
+  "locked": true,
+  "root_only": true,
+  "description": "This panel. It stays enabled; use pve-mods-configure on the node to remove it. Its setting controls whether the other mods are re-applied after Proxmox VE updates.",
+  "restarts": [
+    "pveproxy",
+    "pvedaemon"
+  ],
+  "settings": [
+    {
+      "key": "pve_trigger.enabled",
+      "type": "boolean",
+      "default": 0,
+      "group": "Updates",
+      "file": "main",
+      "label": "Re-apply enabled mods after Proxmox VE updates",
+      "description": "After pve-manager is updated, the patches of every enabled mod are applied again so the interface keeps its changes."
+    }
+  ]
+}

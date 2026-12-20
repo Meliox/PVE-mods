@@ -1,0 +1,5 @@
+# pve-mods :: pve_mods_manager patch manifest
+# Format: <patch-file> [section.key=value]
+
+01-manager-api.patch
+02-manager-menu.patch
