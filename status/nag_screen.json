@@ -1,16 +1,16 @@
 {
   "mod": "nag_screen",
   "status": "passing",
-  "last_checked": "2026-12-20",
+  "last_checked": "2026-12-21",
   "pve_mods_version": "2.3.3+daily.fb00d9e",
-  "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/50591061680",
+  "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/50744170039",
   "last_passing": {
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "packages": {
       "proxmox-widget-toolkit": "5.2.24",
       "pve-manager": "9.3.1",
       "pve-yew-mobile-gui": "0.8.0"
     },
-    "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/50591061680"
+    "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/50744170039"
   }
 }
