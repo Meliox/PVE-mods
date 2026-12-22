@@ -1,14 +1,14 @@
 {
   "mod": "oidc_access_policy",
   "status": "passing",
-  "last_checked": "2026-12-21",
+  "last_checked": "2026-12-22",
   "pve_mods_version": "2.3.3+daily.fb00d9e",
-  "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/50744170039",
+  "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/50990563418",
   "last_passing": {
-    "date": "2026-12-21",
+    "date": "2026-12-22",
     "packages": {
       "pve-manager": "9.3.1"
     },
-    "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/50744170039"
+    "run_url": "https://github.com/Meliox/PVE-mods/actions/runs/50990563418"
   }
 }
